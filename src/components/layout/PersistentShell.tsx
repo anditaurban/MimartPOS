@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -94,36 +94,25 @@ export function PersistentShell({ children }: { children: React.ReactNode }) {
     return allowedNavs.filter((n) => preferredKeys.includes(n.key)).slice(0, 4);
   }, [allowedNavs, currentUser]);
 
+  const isPublicRoute = pathname === "/" || pathname === "/login" || !activeNav;
+
+  useEffect(() => {
+    if (isHydrated && !currentUser && !isPublicRoute) {
+      router.replace("/login");
+    }
+  }, [isHydrated, currentUser, isPublicRoute, router]);
+
   // Public routes (/ and /login) render without shell
-  if (pathname === "/" || pathname === "/login" || !activeNav) {
+  if (isPublicRoute) {
     return <>{children}</>;
   }
 
-  if (!isHydrated) {
+  if (!isHydrated || !currentUser) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-950">
         <div className="flex items-center gap-3 text-sm text-slate-600 dark:text-slate-300">
           <span className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
-          Memuat aplikasi POS...
-        </div>
-      </div>
-    );
-  }
-
-  if (!currentUser) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-center shadow-sm">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
-            <Store className="h-6 w-6" />
-          </div>
-          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Sesi Belum Aktif</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Silakan masuk melalui halaman login demo untuk melanjutkan.
-          </p>
-          <Button className="mt-5 w-full" onClick={() => router.push("/login")}>
-            Ke Halaman Login
-          </Button>
+          {!isHydrated ? "Memuat aplikasi POS..." : "Mengalihkan ke halaman login..."}
         </div>
       </div>
     );

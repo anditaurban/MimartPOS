@@ -19,7 +19,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: "POS Minimarket — Sistem Kasir & Operasional Toko",
-  description: "Prototipe frontend POS & Manajemen Minimarket (Simulasi Lokal)",
+  description: "Aplikasi POS & Manajemen Operasional Minimarket",
 };
 
 export default function RootLayout({

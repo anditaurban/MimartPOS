@@ -1,22 +1,26 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
-  INITIAL_CATEGORIES,
-  INITIAL_PRODUCTS,
-  INITIAL_PURCHASES,
-  INITIAL_SALES,
-  INITIAL_SETTINGS,
-  INITIAL_STOCK_MOVEMENTS,
-  INITIAL_SUPPLIERS,
-  INITIAL_UNITS,
-  INITIAL_USERS,
-} from "@/data/mock-data";
+  ApiError,
+  apiFetch,
+  getStoredToken,
+  setOnUnauthorized,
+  setStoredToken,
+} from "@/lib/api";
 import {
   Category,
   PaymentMethod,
   Product,
   Purchase,
+  PurchaseItem,
   Role,
   Sale,
   SaleItem,
@@ -28,7 +32,6 @@ import {
   User,
 } from "@/types/pos";
 
-const STORAGE_KEY = "minimart_pos_demo_v1";
 const THEME_STORAGE_KEY = "minimart_pos_theme";
 
 export type ThemeMode = "light" | "dark";
@@ -58,36 +61,184 @@ export interface ActionResult<T = void> {
   data?: T;
 }
 
-interface PersistedState {
-  currentUserId: string | null;
-  users: User[];
-  categories: Category[];
-  units: Unit[];
-  products: Product[];
-  suppliers: Supplier[];
-  purchases: Purchase[];
-  sales: Sale[];
-  stockMovements: StockMovement[];
-  settings: StoreSettings;
+const DEFAULT_SETTINGS: StoreSettings = {
+  storeName: "MinimartPOS",
+  storeAddress: "",
+  storePhone: "",
+  receiptFooter: "",
+  maxDiscountPercentKasir: 0,
+  maxDiscountPercentAdmin: 0,
+  allowNegativeMarginWithWarning: false,
+  enabledPaymentMethods: ["cash", "qris", "debit", "transfer"],
+};
+
+function mapUser(raw: Record<string, unknown>): User {
+  return {
+    id: String(raw.id),
+    name: String(raw.name ?? ""),
+    username: String(raw.username ?? ""),
+    email: String(raw.email ?? ""),
+    role: (raw.role as Role) ?? "kasir",
+    isActive: raw.isActive !== undefined ? Boolean(raw.isActive) : true,
+    lastLoginAt: String(raw.lastLoginAt ?? raw.createdAt ?? new Date().toISOString()),
+  };
 }
 
-function getDefaultState(): PersistedState {
+function mapCategory(raw: Record<string, unknown>): Category {
   return {
-    currentUserId: "usr-1",
-    users: INITIAL_USERS,
-    categories: INITIAL_CATEGORIES,
-    units: INITIAL_UNITS,
-    products: INITIAL_PRODUCTS,
-    suppliers: INITIAL_SUPPLIERS,
-    purchases: INITIAL_PURCHASES,
-    sales: INITIAL_SALES,
-    stockMovements: INITIAL_STOCK_MOVEMENTS,
-    settings: INITIAL_SETTINGS,
+    id: String(raw.id),
+    name: String(raw.name ?? ""),
+    description: String(raw.description ?? ""),
+    isActive: raw.isActive !== undefined ? Boolean(raw.isActive) : true,
   };
+}
+
+function mapUnit(raw: Record<string, unknown>): Unit {
+  return {
+    id: String(raw.id),
+    name: String(raw.name ?? ""),
+    abbreviation: String(raw.abbreviation ?? ""),
+  };
+}
+
+function mapProduct(raw: Record<string, unknown>): Product {
+  return {
+    id: String(raw.id),
+    sku: String(raw.sku ?? ""),
+    barcode: String(raw.barcode ?? ""),
+    name: String(raw.name ?? ""),
+    categoryId: String(raw.categoryId ?? ""),
+    unitId: String(raw.unitId ?? ""),
+    costPrice: Number(raw.costPrice ?? 0),
+    sellingPrice: Number(raw.sellingPrice ?? 0),
+    stock: Number(raw.stock ?? 0),
+    minimumStock: Number(raw.minimumStock ?? 0),
+    isActive: raw.isActive !== undefined ? Boolean(raw.isActive) : true,
+    hasTransactions: Boolean(raw.hasTransactions),
+  };
+}
+
+function mapSupplier(raw: Record<string, unknown>): Supplier {
+  return {
+    id: String(raw.id),
+    name: String(raw.name ?? ""),
+    contactName: String(raw.contactName ?? ""),
+    phone: String(raw.phone ?? ""),
+    email: String(raw.email ?? ""),
+    address: String(raw.address ?? ""),
+    notes: String(raw.notes ?? ""),
+    isActive: raw.isActive !== undefined ? Boolean(raw.isActive) : true,
+  };
+}
+
+function mapPurchaseItem(raw: Record<string, unknown>): PurchaseItem {
+  return {
+    id: String(raw.id),
+    productId: String(raw.productId ?? ""),
+    productName: String(raw.productName ?? ""),
+    sku: String(raw.sku ?? ""),
+    qtyOrdered: Number(raw.qtyOrdered ?? 0),
+    qtyReceived: Number(raw.qtyReceived ?? 0),
+    unitCost: Number(raw.unitCost ?? 0),
+    lineTotal: Number(raw.lineTotal ?? 0),
+  };
+}
+
+function mapPurchase(raw: Record<string, unknown>): Purchase {
+  const items = Array.isArray(raw.items)
+    ? (raw.items as Record<string, unknown>[]).map(mapPurchaseItem)
+    : [];
+  return {
+    id: String(raw.id),
+    purchaseNumber: String(raw.purchaseNumber ?? ""),
+    supplierId: String(raw.supplierId ?? ""),
+    supplierName: String(raw.supplierName ?? ""),
+    status: (raw.status as Purchase["status"]) ?? "draft",
+    subtotal: Number(raw.subtotal ?? 0),
+    discount: Number(raw.discount ?? 0),
+    total: Number(raw.total ?? 0),
+    notes: String(raw.notes ?? ""),
+    createdBy: String(raw.createdBy ?? ""),
+    createdAt: String(raw.createdAt ?? ""),
+    updatedAt: String(raw.updatedAt ?? raw.createdAt ?? ""),
+    items,
+  };
+}
+
+function mapSaleItem(raw: Record<string, unknown>): SaleItem {
+  return {
+    id: String(raw.id),
+    productId: String(raw.productId ?? ""),
+    productName: String(raw.productName ?? ""),
+    sku: String(raw.sku ?? ""),
+    qty: Number(raw.qty ?? 0),
+    unitPrice: Number(raw.unitPrice ?? 0),
+    costPrice: Number(raw.costPrice ?? 0),
+    discount: Number(raw.discount ?? 0),
+    lineTotal: Number(raw.lineTotal ?? 0),
+  };
+}
+
+function mapSale(raw: Record<string, unknown>): Sale {
+  const items = Array.isArray(raw.items)
+    ? (raw.items as Record<string, unknown>[]).map(mapSaleItem)
+    : [];
+  return {
+    id: String(raw.id),
+    invoiceNumber: String(raw.invoiceNumber ?? ""),
+    cashierId: String(raw.cashierId ?? ""),
+    cashierName: String(raw.cashierName ?? ""),
+    subtotal: Number(raw.subtotal ?? 0),
+    itemDiscountTotal: Number(raw.itemDiscountTotal ?? 0),
+    transactionDiscount: Number(raw.transactionDiscount ?? 0),
+    total: Number(raw.total ?? 0),
+    paidAmount: Number(raw.paidAmount ?? 0),
+    changeAmount: Number(raw.changeAmount ?? 0),
+    paymentMethod: (raw.paymentMethod as PaymentMethod) ?? "cash",
+    paymentReference: raw.paymentReference ? String(raw.paymentReference) : undefined,
+    status: (raw.status as Sale["status"]) ?? "completed",
+    refundReason: raw.refundReason ? String(raw.refundReason) : undefined,
+    refundedAt: raw.refundedAt ? String(raw.refundedAt) : undefined,
+    refundedBy: raw.refundedBy ? String(raw.refundedBy) : undefined,
+    soldAt: String(raw.soldAt ?? ""),
+    items,
+  };
+}
+
+function mapStockMovement(raw: Record<string, unknown>): StockMovement {
+  const refType = raw.referenceType ? String(raw.referenceType).toUpperCase() : "";
+  const refId = raw.referenceId ? String(raw.referenceId) : "";
+  const referenceNumber = raw.referenceNumber
+    ? String(raw.referenceNumber)
+    : refType && refId
+    ? `${refType} #${refId}`
+    : "-";
+
+  return {
+    id: String(raw.id),
+    productId: String(raw.productId ?? ""),
+    productName: String(raw.productName ?? ""),
+    sku: String(raw.sku ?? ""),
+    movementType: (raw.movementType as StockMovement["movementType"]) ?? "adjustment_in",
+    qtyChange: Number(raw.qtyChange ?? 0),
+    stockBefore: Number(raw.stockBefore ?? 0),
+    stockAfter: Number(raw.stockAfter ?? 0),
+    referenceNumber,
+    reason: String(raw.reason ?? ""),
+    createdBy: String(raw.createdBy ?? ""),
+    createdAt: String(raw.createdAt ?? ""),
+  };
+}
+
+function getErrorMessage(err: unknown, fallback = "Terjadi kesalahan pada server."): string {
+  if (err instanceof ApiError) return err.message;
+  if (err instanceof Error) return err.message;
+  return fallback;
 }
 
 interface PosContextValue {
   isHydrated: boolean;
+  isLoadingData: boolean;
   currentUser: User | null;
   users: User[];
   categories: Category[];
@@ -101,24 +252,34 @@ interface PosContextValue {
   toasts: ToastMessage[];
   theme: ThemeMode;
   toggleTheme: () => void;
-  simulateError: boolean;
-  setSimulateError: (v: boolean) => void;
   pushToast: (toast: Omit<ToastMessage, "id">) => void;
   dismissToast: (id: string) => void;
-  loginAsUser: (userId: string) => void;
-  loginWithCredentials: (identifier: string, role?: Role) => ActionResult<User>;
-  logout: () => void;
-  resetDemoData: () => void;
+  loginWithCredentials: (
+    identifier: string,
+    password: string
+  ) => Promise<ActionResult<User>>;
+  logout: () => Promise<void>;
+  refreshData: () => Promise<void>;
 
   // Products & Categories
-  saveProduct: (input: Omit<Product, "id"> & { id?: string }) => ActionResult<Product>;
-  toggleProductStatus: (productId: string) => ActionResult;
-  saveCategory: (input: Omit<Category, "id"> & { id?: string }) => ActionResult<Category>;
-  toggleCategoryStatus: (categoryId: string) => ActionResult;
+  saveProduct: (
+    input: Omit<Product, "id"> & { id?: string }
+  ) => Promise<ActionResult<Product>>;
+  toggleProductStatus: (productId: string) => Promise<ActionResult>;
+  saveCategory: (
+    input: Omit<Category, "id"> & { id?: string }
+  ) => Promise<ActionResult<Category>>;
+  toggleCategoryStatus: (categoryId: string) => Promise<ActionResult>;
 
   // POS & Sales
-  completeSale: (input: CreateSaleInput) => ActionResult<Sale>;
-  refundSale: (saleId: string, reason: string, restock: boolean) => ActionResult<Sale>;
+  completeSale: (input: CreateSaleInput) => Promise<ActionResult<Sale>>;
+  refundSale: (
+    saleId: string,
+    reason: string,
+    restock: boolean
+  ) => Promise<ActionResult<Sale>>;
+  fetchSaleDetail: (saleId: string) => Promise<Sale | null>;
+  reprintReceipt: (saleId: string) => Promise<ActionResult>;
 
   // Inventory
   adjustStock: (
@@ -126,35 +287,48 @@ interface PosContextValue {
     qtyChange: number,
     reason: StockAdjustmentReason,
     notes?: string
-  ) => ActionResult;
+  ) => Promise<ActionResult>;
 
   // Suppliers & Purchases
-  saveSupplier: (input: Omit<Supplier, "id"> & { id?: string }) => ActionResult<Supplier>;
+  saveSupplier: (
+    input: Omit<Supplier, "id"> & { id?: string }
+  ) => Promise<ActionResult<Supplier>>;
   createPurchase: (input: {
     supplierId: string;
     notes: string;
     discount: number;
     items: Array<{ productId: string; qtyOrdered: number; unitCost: number }>;
-  }) => ActionResult<Purchase>;
+  }) => Promise<ActionResult<Purchase>>;
   receivePurchase: (
     purchaseId: string,
     receivedMap: Record<string, number>
-  ) => ActionResult<Purchase>;
-  cancelPurchase: (purchaseId: string) => ActionResult;
+  ) => Promise<ActionResult<Purchase>>;
+  fetchPurchaseDetail: (purchaseId: string) => Promise<Purchase | null>;
 
   // Users & Settings
-  saveUser: (input: Omit<User, "id" | "lastLoginAt"> & { id?: string }) => ActionResult<User>;
-  toggleUserStatus: (userId: string) => ActionResult;
-  updateSettings: (next: StoreSettings) => ActionResult;
+  saveUser: (
+    input: Omit<User, "id" | "lastLoginAt"> & { id?: string; password?: string }
+  ) => Promise<ActionResult<User>>;
+  toggleUserStatus: (userId: string) => Promise<ActionResult>;
+  updateSettings: (next: StoreSettings) => Promise<ActionResult>;
 }
 
 const PosContext = createContext<PosContextValue | null>(null);
 
 export function PosProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<PersistedState>(getDefaultState);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [isLoadingData, setIsLoadingData] = useState(false);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [users, setUsers] = useState<User[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
+  const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [simulateError, setSimulateError] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
 
   useEffect(() => {
@@ -182,766 +356,712 @@ export function PosProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as PersistedState;
-        if (parsed && Array.isArray(parsed.products)) {
-          setState(parsed);
-        }
-      }
-    } catch {
-      // Fallback to default state
-    } finally {
-      setIsHydrated(true);
-    }
+  const pushToast = useCallback((toast: Omit<ToastMessage, "id">) => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev, { ...toast, id }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3500);
   }, []);
-
-  useEffect(() => {
-    if (!isHydrated) return;
-    const timer = setTimeout(() => {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch {
-        // Ignore storage quota errors in demo
-      }
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [state, isHydrated]);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const pushToast = useCallback(
-    (toast: Omit<ToastMessage, "id">) => {
-      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setToasts((prev) => [...prev, { ...toast, id }]);
-      setTimeout(() => {
-        dismissToast(id);
-      }, 4000);
-    },
-    [dismissToast]
-  );
-
-  const currentUser = state.users.find((u) => u.id === state.currentUserId) ?? null;
-
-  const loginAsUser = useCallback(
-    (userId: string) => {
-      setState((prev) => ({
-        ...prev,
-        currentUserId: userId,
-        users: prev.users.map((u) =>
-          u.id === userId ? { ...u, lastLoginAt: new Date().toISOString() } : u
-        ),
-      }));
-      const target = state.users.find((u) => u.id === userId);
-      if (target) {
-        pushToast({
-          type: "info",
-          title: `Masuk sebagai ${target.name}`,
-          description: `Role aktif: ${target.role.toUpperCase()} (Mode Simulasi)`,
-        });
-      }
-    },
-    [pushToast, state.users]
-  );
-
-  const loginWithCredentials = useCallback(
-    (identifier: string, role?: Role): ActionResult<User> => {
-      const clean = identifier.trim().toLowerCase();
-      const matched = state.users.find(
-        (u) =>
-          u.isActive &&
-          (role
-            ? u.role === role
-            : u.username.toLowerCase() === clean || u.email.toLowerCase() === clean)
-      );
-      if (!matched) {
-        return {
-          ok: false,
-          error: "Akun tidak ditemukan atau sedang nonaktif. Gunakan salah satu akun demo.",
-        };
-      }
-      setState((prev) => ({
-        ...prev,
-        currentUserId: matched.id,
-        users: prev.users.map((u) =>
-          u.id === matched.id ? { ...u, lastLoginAt: new Date().toISOString() } : u
-        ),
-      }));
-      return { ok: true, data: matched };
-    },
-    [state.users]
-  );
-
-  const logout = useCallback(() => {
-    setState((prev) => ({ ...prev, currentUserId: null }));
+  const clearSessionState = useCallback(() => {
+    setCurrentUser(null);
+    setUsers([]);
+    setCategories([]);
+    setUnits([]);
+    setProducts([]);
+    setSuppliers([]);
+    setPurchases([]);
+    setSales([]);
+    setStockMovements([]);
+    setSettings(DEFAULT_SETTINGS);
   }, []);
 
-  const resetDemoData = useCallback(() => {
-    const fresh = getDefaultState();
-    setState(fresh);
-    window.localStorage.removeItem(STORAGE_KEY);
-    pushToast({
-      type: "info",
-      title: "Data simulasi direset",
-      description: "Seluruh data kembali ke kondisi awal demo.",
-    });
-  }, [pushToast]);
+  const loadRoleData = useCallback(async (role: Role) => {
+    setIsLoadingData(true);
+    try {
+      const tasks: Promise<void>[] = [
+        apiFetch<{ data: Record<string, unknown>[] }>("/categories").then((res) =>
+          setCategories((res.data ?? []).map(mapCategory))
+        ),
+        apiFetch<{ data: Record<string, unknown>[] }>("/units").then((res) =>
+          setUnits((res.data ?? []).map(mapUnit))
+        ),
+        apiFetch<{ data: Record<string, unknown> }>("/settings").then((res) => {
+          if (res.data) {
+            setSettings({
+              ...DEFAULT_SETTINGS,
+              ...(res.data as Partial<StoreSettings>),
+            });
+          }
+        }),
+      ];
 
-  const saveProduct = useCallback(
-    (input: Omit<Product, "id"> & { id?: string }): ActionResult<Product> => {
-      if (simulateError) {
-        return { ok: false, error: "Simulasi error aktif: gagal menyimpan produk." };
-      }
-      const skuTrim = input.sku.trim().toUpperCase();
-      const barcodeTrim = input.barcode.trim();
-      if (!skuTrim || !input.name.trim()) {
-        return { ok: false, error: "Nama produk dan SKU wajib diisi." };
-      }
-      if (input.costPrice < 0 || input.sellingPrice < 0 || input.stock < 0 || input.minimumStock < 0) {
-        return { ok: false, error: "Harga dan stok tidak boleh bernilai negatif." };
-      }
-      const dupSku = state.products.find(
-        (p) => p.sku.toUpperCase() === skuTrim && p.id !== input.id
-      );
-      if (dupSku) {
-        return { ok: false, error: `SKU "${skuTrim}" sudah digunakan oleh ${dupSku.name}.` };
-      }
-      if (barcodeTrim) {
-        const dupBarcode = state.products.find(
-          (p) => p.barcode === barcodeTrim && p.id !== input.id
+      if (role === "kasir") {
+        tasks.push(
+          apiFetch<{ data: Record<string, unknown>[] }>("/pos/products").then((res) =>
+            setProducts((res.data ?? []).map(mapProduct))
+          ),
+          apiFetch<{ data: Record<string, unknown>[] }>("/sales?limit=100").then((res) =>
+            setSales((res.data ?? []).map(mapSale))
+          )
         );
-        if (dupBarcode) {
-          return {
-            ok: false,
-            error: `Barcode "${barcodeTrim}" sudah digunakan oleh ${dupBarcode.name}.`,
-          };
+      } else {
+        tasks.push(
+          apiFetch<{ data: Record<string, unknown>[] }>("/products?limit=100").then((res) =>
+            setProducts((res.data ?? []).map(mapProduct))
+          ),
+          apiFetch<{ data: Record<string, unknown>[] }>(
+            "/inventory/movements?limit=100"
+          ).then((res) => setStockMovements((res.data ?? []).map(mapStockMovement))),
+          apiFetch<{ data: Record<string, unknown>[] }>("/suppliers").then((res) =>
+            setSuppliers((res.data ?? []).map(mapSupplier))
+          ),
+          apiFetch<{ data: Record<string, unknown>[] }>("/purchases?limit=100").then(
+            async (res) => {
+              const list = (res.data ?? []).map(mapPurchase);
+              const detailed = await Promise.all(
+                list.map(async (po) => {
+                  try {
+                    const detailRes = await apiFetch<{ data: Record<string, unknown> }>(
+                      `/purchases/${po.id}`
+                    );
+                    return detailRes.data ? mapPurchase(detailRes.data) : po;
+                  } catch {
+                    return po;
+                  }
+                })
+              );
+              setPurchases(detailed);
+            }
+          )
+        );
+      }
+
+      if (role === "owner" || role === "admin") {
+        tasks.push(
+          apiFetch<{ data: Record<string, unknown>[] }>("/sales?limit=100").then((res) =>
+            setSales((res.data ?? []).map(mapSale))
+          ),
+          apiFetch<{ data: Record<string, unknown>[] }>("/users").then((res) =>
+            setUsers((res.data ?? []).map(mapUser))
+          )
+        );
+      }
+
+      await Promise.allSettled(tasks);
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      clearSessionState();
+    });
+    return () => setOnUnauthorized(null);
+  }, [clearSessionState]);
+
+  useEffect(() => {
+    let active = true;
+    async function bootstrap() {
+      const token = getStoredToken();
+      if (!token) {
+        if (active) setIsHydrated(true);
+        return;
+      }
+
+      try {
+        const res = await apiFetch<{ data: Record<string, unknown> }>("/auth/me", {
+          skipAuthRedirect: true,
+        });
+        if (!active) return;
+        const user = mapUser(res.data);
+        setCurrentUser(user);
+        setIsHydrated(true);
+        await loadRoleData(user.role);
+      } catch {
+        setStoredToken(null);
+        if (active) {
+          clearSessionState();
+          setIsHydrated(true);
         }
       }
+    }
+    bootstrap();
+    return () => {
+      active = false;
+    };
+  }, [clearSessionState, loadRoleData]);
 
-      const saved: Product = {
-        ...input,
-        id: input.id ?? `prd-${Date.now()}`,
-        sku: skuTrim,
-        barcode: barcodeTrim,
-        name: input.name.trim(),
-      };
+  const refreshData = useCallback(async () => {
+    if (!currentUser) return;
+    await loadRoleData(currentUser.role);
+  }, [currentUser, loadRoleData]);
 
-      setState((prev) => ({
-        ...prev,
-        products: input.id
-          ? prev.products.map((p) => (p.id === input.id ? saved : p))
-          : [saved, ...prev.products],
-      }));
-      return { ok: true, data: saved };
+  const loginWithCredentials = useCallback(
+    async (identifier: string, password: string): Promise<ActionResult<User>> => {
+      const cleanId = identifier.trim();
+      if (!cleanId || !password) {
+        return { ok: false, error: "Username/email dan password wajib diisi." };
+      }
+      try {
+        const res = await apiFetch<{
+          data: { token: string; user: Record<string, unknown> };
+        }>("/auth/login", {
+          method: "POST",
+          skipAuthRedirect: true,
+          body: JSON.stringify({ identifier: cleanId, password }),
+        });
+
+        const token = res.data?.token;
+        const user = mapUser(res.data.user);
+        setStoredToken(token);
+        setCurrentUser(user);
+        await loadRoleData(user.role);
+        return { ok: true, data: user };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Login gagal.") };
+      }
     },
-    [simulateError, state.products]
+    [loadRoleData]
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      if (getStoredToken()) {
+        await apiFetch("/auth/logout", { method: "POST", skipAuthRedirect: true });
+      }
+    } catch {
+      // Ignore logout API errors
+    } finally {
+      setStoredToken(null);
+      clearSessionState();
+    }
+  }, [clearSessionState]);
+
+  // Products & Categories
+  const saveProduct = useCallback(
+    async (input: Omit<Product, "id"> & { id?: string }): Promise<ActionResult<Product>> => {
+      try {
+        const payload = {
+          sku: input.sku.trim(),
+          barcode: input.barcode.trim() || null,
+          name: input.name.trim(),
+          categoryId: Number(input.categoryId),
+          unitId: Number(input.unitId),
+          costPrice: Number(input.costPrice),
+          sellingPrice: Number(input.sellingPrice),
+          stock: Number(input.stock),
+          minimumStock: Number(input.minimumStock),
+          isActive: input.isActive,
+          confirmNegativeMargin: input.sellingPrice < input.costPrice,
+        };
+
+        const res = input.id
+          ? await apiFetch<{ data: Record<string, unknown> }>(`/products/${input.id}`, {
+              method: "PATCH",
+              body: JSON.stringify(payload),
+            })
+          : await apiFetch<{ data: Record<string, unknown> }>("/products", {
+              method: "POST",
+              body: JSON.stringify(payload),
+            });
+
+        const saved = mapProduct(res.data);
+        setProducts((prev) =>
+          input.id
+            ? prev.map((p) => (p.id === saved.id ? saved : p))
+            : [saved, ...prev]
+        );
+        return { ok: true, data: saved };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal menyimpan produk.") };
+      }
+    },
+    []
   );
 
   const toggleProductStatus = useCallback(
-    (productId: string): ActionResult => {
-      const prevProduct = state.products.find((p) => p.id === productId);
-      // Optimistic update
-      setState((prev) => ({
-        ...prev,
-        products: prev.products.map((p) =>
-          p.id === productId ? { ...p, isActive: !p.isActive } : p
-        ),
-      }));
-
-      if (simulateError && prevProduct) {
-        setTimeout(() => {
-          setState((prev) => ({
-            ...prev,
-            products: prev.products.map((p) =>
-              p.id === productId ? { ...p, isActive: prevProduct.isActive } : p
-            ),
-          }));
-          pushToast({
-            type: "error",
-            title: "Gagal mengubah status (Rollback)",
-            description: `Status ${prevProduct.name} dikembalikan karena simulasi error aktif.`,
-          });
-        }, 350);
+    async (productId: string): Promise<ActionResult> => {
+      const target = products.find((p) => p.id === productId);
+      if (!target) return { ok: false, error: "Produk tidak ditemukan." };
+      try {
+        await apiFetch<{ data: Record<string, unknown> }>(
+          `/products/${productId}/status`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ isActive: !target.isActive }),
+          }
+        );
+        setProducts((prev) =>
+          prev.map((p) => (p.id === productId ? { ...p, isActive: !p.isActive } : p))
+        );
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal mengubah status produk.") };
       }
-      return { ok: true };
     },
-    [pushToast, simulateError, state.products]
+    [products]
   );
 
   const saveCategory = useCallback(
-    (input: Omit<Category, "id"> & { id?: string }): ActionResult<Category> => {
-      if (!input.name.trim()) {
-        return { ok: false, error: "Nama kategori wajib diisi." };
+    async (
+      input: Omit<Category, "id"> & { id?: string }
+    ): Promise<ActionResult<Category>> => {
+      try {
+        const payload = {
+          name: input.name.trim(),
+          description: input.description.trim(),
+          isActive: input.isActive,
+        };
+        const res = input.id
+          ? await apiFetch<{ data: Record<string, unknown> }>(`/categories/${input.id}`, {
+              method: "PATCH",
+              body: JSON.stringify(payload),
+            })
+          : await apiFetch<{ data: Record<string, unknown> }>("/categories", {
+              method: "POST",
+              body: JSON.stringify(payload),
+            });
+        const saved = mapCategory(res.data);
+        setCategories((prev) =>
+          input.id
+            ? prev.map((c) => (c.id === saved.id ? saved : c))
+            : [...prev, saved]
+        );
+        return { ok: true, data: saved };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal menyimpan kategori.") };
       }
-      const dup = state.categories.find(
-        (c) => c.name.toLowerCase() === input.name.trim().toLowerCase() && c.id !== input.id
-      );
-      if (dup) {
-        return { ok: false, error: "Nama kategori sudah ada." };
-      }
-      const saved: Category = {
-        ...input,
-        id: input.id ?? `cat-${Date.now()}`,
-        name: input.name.trim(),
-        description: input.description.trim(),
-      };
-      setState((prev) => ({
-        ...prev,
-        categories: input.id
-          ? prev.categories.map((c) => (c.id === input.id ? saved : c))
-          : [...prev.categories, saved],
-      }));
-      return { ok: true, data: saved };
     },
-    [state.categories]
+    []
   );
 
   const toggleCategoryStatus = useCallback(
-    (categoryId: string): ActionResult => {
-      const prevCat = state.categories.find((c) => c.id === categoryId);
-      setState((prev) => ({
-        ...prev,
-        categories: prev.categories.map((c) =>
-          c.id === categoryId ? { ...c, isActive: !c.isActive } : c
-        ),
-      }));
-      if (simulateError && prevCat) {
-        setTimeout(() => {
-          setState((prev) => ({
-            ...prev,
-            categories: prev.categories.map((c) =>
-              c.id === categoryId ? { ...c, isActive: prevCat.isActive } : c
-            ),
-          }));
-          pushToast({
-            type: "error",
-            title: "Gagal mengubah kategori (Rollback)",
-            description: `Status ${prevCat.name} dikembalikan.`,
-          });
-        }, 350);
+    async (categoryId: string): Promise<ActionResult> => {
+      const target = categories.find((c) => c.id === categoryId);
+      if (!target) return { ok: false, error: "Kategori tidak ditemukan." };
+      try {
+        const res = await apiFetch<{ data: Record<string, unknown> }>(
+          `/categories/${categoryId}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify({ isActive: !target.isActive }),
+          }
+        );
+        const saved = mapCategory(res.data);
+        setCategories((prev) => prev.map((c) => (c.id === categoryId ? saved : c)));
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal mengubah status kategori.") };
       }
-      return { ok: true };
     },
-    [pushToast, simulateError, state.categories]
+    [categories]
   );
 
+  // POS & Sales
   const completeSale = useCallback(
-    (input: CreateSaleInput): ActionResult<Sale> => {
-      if (simulateError) {
-        return {
-          ok: false,
-          error: "Simulasi error transaksi: koneksi terputus. Keranjang Anda tetap dipertahankan.",
+    async (input: CreateSaleInput): Promise<ActionResult<Sale>> => {
+      try {
+        const payload = {
+          items: input.items.map((item) => ({
+            productId: Number(item.productId),
+            quantity: item.qty,
+            discount: item.discount,
+          })),
+          discount: input.transactionDiscount,
+          payment: {
+            method: input.paymentMethod,
+            amount: input.paidAmount,
+            referenceNumber: input.paymentReference || null,
+          },
         };
-      }
-      if (!currentUser) {
-        return { ok: false, error: "Sesi pengguna tidak ditemukan." };
-      }
-      if (input.items.length === 0) {
-        return { ok: false, error: "Keranjang masih kosong." };
-      }
-
-      const saleItems: SaleItem[] = [];
-      let subtotal = 0;
-      let itemDiscountTotal = 0;
-
-      for (const item of input.items) {
-        if (item.qty <= 0) {
-          return { ok: false, error: "Kuantitas item harus lebih dari 0." };
-        }
-        const product = state.products.find((p) => p.id === item.productId);
-        if (!product || !product.isActive) {
-          return { ok: false, error: "Produk tidak ditemukan atau nonaktif." };
-        }
-        if (product.stock < item.qty) {
-          return {
-            ok: false,
-            error: `Stok "${product.name}" tidak mencukupi (sisa ${product.stock}).`,
-          };
-        }
-        const rawLine = product.sellingPrice * item.qty;
-        const safeDiscount = Math.max(0, Math.min(item.discount, rawLine));
-        const lineTotal = rawLine - safeDiscount;
-        subtotal += rawLine;
-        itemDiscountTotal += safeDiscount;
-
-        saleItems.push({
-          id: `si-${Date.now()}-${product.id}`,
-          productId: product.id,
-          productName: product.name,
-          sku: product.sku,
-          qty: item.qty,
-          unitPrice: product.sellingPrice,
-          costPrice: product.costPrice,
-          discount: safeDiscount,
-          lineTotal,
+        const res = await apiFetch<{ data: Record<string, unknown> }>("/sales", {
+          method: "POST",
+          body: JSON.stringify(payload),
         });
+        const sale = mapSale(res.data);
+        setSales((prev) => [sale, ...prev]);
+
+        // Refresh products & movements so stock stays accurate
+        if (currentUser?.role === "kasir") {
+          const prodRes = await apiFetch<{ data: Record<string, unknown>[] }>(
+            "/pos/products"
+          );
+          setProducts((prodRes.data ?? []).map(mapProduct));
+        } else {
+          await refreshData();
+        }
+        return { ok: true, data: sale };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal memproses transaksi.") };
       }
-
-      const txDiscount = Math.max(0, Math.min(input.transactionDiscount, subtotal - itemDiscountTotal));
-      const total = Math.max(0, subtotal - itemDiscountTotal - txDiscount);
-
-      if (input.paymentMethod === "cash" && input.paidAmount < total) {
-        return { ok: false, error: "Nominal pembayaran tunai kurang dari total belanja." };
-      }
-
-      const paidAmount = input.paymentMethod === "cash" ? input.paidAmount : total;
-      const changeAmount = input.paymentMethod === "cash" ? paidAmount - total : 0;
-      const nowIso = new Date().toISOString();
-      const seq = String(state.sales.length + 1).padStart(3, "0");
-      const dateStr = nowIso.slice(0, 10).replace(/-/g, "");
-      const invoiceNumber = `INV-${dateStr}-${seq}`;
-
-      const newSale: Sale = {
-        id: `sal-${Date.now()}`,
-        invoiceNumber,
-        cashierId: currentUser.id,
-        cashierName: currentUser.name,
-        subtotal,
-        itemDiscountTotal,
-        transactionDiscount: txDiscount,
-        total,
-        paidAmount,
-        changeAmount,
-        paymentMethod: input.paymentMethod,
-        paymentReference: input.paymentReference?.trim() || undefined,
-        status: "completed",
-        soldAt: nowIso,
-        items: saleItems,
-      };
-
-      const newMovements: StockMovement[] = [];
-      const updatedProducts = state.products.map((p) => {
-        const sold = saleItems.find((si) => si.productId === p.id);
-        if (!sold) return p;
-        const stockAfter = p.stock - sold.qty;
-        newMovements.push({
-          id: `sm-${Date.now()}-${p.id}`,
-          productId: p.id,
-          productName: p.name,
-          sku: p.sku,
-          movementType: "sale",
-          qtyChange: -sold.qty,
-          stockBefore: p.stock,
-          stockAfter,
-          referenceNumber: invoiceNumber,
-          reason: "Penjualan kasir",
-          createdBy: currentUser.name,
-          createdAt: nowIso,
-        });
-        return { ...p, stock: stockAfter, hasTransactions: true };
-      });
-
-      setState((prev) => ({
-        ...prev,
-        products: updatedProducts,
-        sales: [newSale, ...prev.sales],
-        stockMovements: [...newMovements, ...prev.stockMovements],
-      }));
-
-      return { ok: true, data: newSale };
     },
-    [currentUser, simulateError, state.products, state.sales.length]
+    [currentUser?.role, refreshData]
   );
+
+  const fetchSaleDetail = useCallback(async (saleId: string): Promise<Sale | null> => {
+    try {
+      const res = await apiFetch<{ data: Record<string, unknown> }>(`/sales/${saleId}`);
+      const detail = mapSale(res.data);
+      setSales((prev) => prev.map((s) => (s.id === detail.id ? detail : s)));
+      return detail;
+    } catch {
+      return null;
+    }
+  }, []);
 
   const refundSale = useCallback(
-    (saleId: string, reason: string, restock: boolean): ActionResult<Sale> => {
-      if (!currentUser) return { ok: false, error: "Sesi pengguna tidak ditemukan." };
-      if (!reason.trim()) return { ok: false, error: "Alasan refund wajib diisi." };
-
-      const target = state.sales.find((s) => s.id === saleId);
-      if (!target) return { ok: false, error: "Transaksi tidak ditemukan." };
-      if (target.status === "refunded") {
-        return { ok: false, error: "Transaksi ini sudah pernah di-refund." };
+    async (
+      saleId: string,
+      reason: string,
+      restock: boolean
+    ): Promise<ActionResult<Sale>> => {
+      try {
+        const res = await apiFetch<{ data: Record<string, unknown> }>(
+          `/sales/${saleId}/refunds`,
+          {
+            method: "POST",
+            body: JSON.stringify({ reason: reason.trim(), restock }),
+          }
+        );
+        const updated = mapSale(res.data);
+        setSales((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+        await refreshData();
+        return { ok: true, data: updated };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal memproses refund.") };
       }
-
-      const nowIso = new Date().toISOString();
-      const updatedSale: Sale = {
-        ...target,
-        status: "refunded",
-        refundReason: reason.trim(),
-        refundedAt: nowIso,
-        refundedBy: currentUser.name,
-      };
-
-      const newMovements: StockMovement[] = [];
-      const updatedProducts = restock
-        ? state.products.map((p) => {
-            const item = target.items.find((si) => si.productId === p.id);
-            if (!item) return p;
-            const stockAfter = p.stock + item.qty;
-            newMovements.push({
-              id: `sm-ref-${Date.now()}-${p.id}`,
-              productId: p.id,
-              productName: p.name,
-              sku: p.sku,
-              movementType: "refund_in",
-              qtyChange: item.qty,
-              stockBefore: p.stock,
-              stockAfter,
-              referenceNumber: target.invoiceNumber,
-              reason: `Refund: ${reason.trim()}`,
-              createdBy: currentUser.name,
-              createdAt: nowIso,
-            });
-            return { ...p, stock: stockAfter };
-          })
-        : state.products;
-
-      setState((prev) => ({
-        ...prev,
-        sales: prev.sales.map((s) => (s.id === saleId ? updatedSale : s)),
-        products: updatedProducts,
-        stockMovements: [...newMovements, ...prev.stockMovements],
-      }));
-
-      return { ok: true, data: updatedSale };
     },
-    [currentUser, state.products, state.sales]
+    [refreshData]
   );
 
+  const reprintReceipt = useCallback(async (saleId: string): Promise<ActionResult> => {
+    try {
+      await apiFetch(`/sales/${saleId}/receipt/reprint`, { method: "POST" });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: getErrorMessage(err, "Gagal mencatat cetak ulang.") };
+    }
+  }, []);
+
+  // Inventory
   const adjustStock = useCallback(
-    (
+    async (
       productId: string,
       qtyChange: number,
       reason: StockAdjustmentReason,
       notes?: string
-    ): ActionResult => {
-      if (!currentUser) return { ok: false, error: "Sesi tidak valid." };
-      if (qtyChange === 0) return { ok: false, error: "Jumlah penyesuaian tidak boleh 0." };
-
-      const product = state.products.find((p) => p.id === productId);
-      if (!product) return { ok: false, error: "Produk tidak ditemukan." };
-
-      const stockAfter = product.stock + qtyChange;
-      if (stockAfter < 0) {
-        return {
-          ok: false,
-          error: `Stok akhir tidak boleh negatif (stok saat ini ${product.stock}).`,
-        };
+    ): Promise<ActionResult> => {
+      try {
+        const draftRes = await apiFetch<{ data: { id: number } }>(
+          "/inventory/adjustments",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              reason,
+              notes: notes?.trim() || undefined,
+              items: [{ productId: Number(productId), qtyChange }],
+            }),
+          }
+        );
+        await apiFetch(`/inventory/adjustments/${draftRes.data.id}/confirm`, {
+          method: "POST",
+        });
+        await refreshData();
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal menyesuaikan stok.") };
       }
-
-      const nowIso = new Date().toISOString();
-      const movement: StockMovement = {
-        id: `sm-adj-${Date.now()}`,
-        productId: product.id,
-        productName: product.name,
-        sku: product.sku,
-        movementType: qtyChange > 0 ? "adjustment_in" : "adjustment_out",
-        qtyChange,
-        stockBefore: product.stock,
-        stockAfter,
-        referenceNumber: `ADJ-${nowIso.slice(0, 10).replace(/-/g, "")}`,
-        reason: notes?.trim() ? `${reason} (${notes.trim()})` : reason,
-        createdBy: currentUser.name,
-        createdAt: nowIso,
-      };
-
-      setState((prev) => ({
-        ...prev,
-        products: prev.products.map((p) =>
-          p.id === productId ? { ...p, stock: stockAfter } : p
-        ),
-        stockMovements: [movement, ...prev.stockMovements],
-      }));
-
-      return { ok: true };
     },
-    [currentUser, state.products]
+    [refreshData]
   );
 
+  // Suppliers & Purchases
   const saveSupplier = useCallback(
-    (input: Omit<Supplier, "id"> & { id?: string }): ActionResult<Supplier> => {
-      if (!input.name.trim() || !input.phone.trim()) {
-        return { ok: false, error: "Nama supplier dan nomor telepon wajib diisi." };
+    async (
+      input: Omit<Supplier, "id"> & { id?: string }
+    ): Promise<ActionResult<Supplier>> => {
+      try {
+        const payload = {
+          name: input.name.trim(),
+          contactName: input.contactName.trim(),
+          phone: input.phone.trim(),
+          email: input.email.trim() || null,
+          address: input.address.trim(),
+          notes: input.notes.trim() || null,
+          isActive: input.isActive,
+        };
+        const res = input.id
+          ? await apiFetch<{ data: Record<string, unknown> }>(`/suppliers/${input.id}`, {
+              method: "PATCH",
+              body: JSON.stringify(payload),
+            })
+          : await apiFetch<{ data: Record<string, unknown> }>("/suppliers", {
+              method: "POST",
+              body: JSON.stringify(payload),
+            });
+        const saved = mapSupplier(res.data);
+        setSuppliers((prev) =>
+          input.id
+            ? prev.map((s) => (s.id === saved.id ? saved : s))
+            : [...prev, saved]
+        );
+        return { ok: true, data: saved };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal menyimpan supplier.") };
       }
-      const saved: Supplier = {
-        ...input,
-        id: input.id ?? `sup-${Date.now()}`,
-        name: input.name.trim(),
-      };
-      setState((prev) => ({
-        ...prev,
-        suppliers: input.id
-          ? prev.suppliers.map((s) => (s.id === input.id ? saved : s))
-          : [saved, ...prev.suppliers],
-      }));
-      return { ok: true, data: saved };
     },
     []
   );
 
   const createPurchase = useCallback(
-    (input: {
+    async (input: {
       supplierId: string;
       notes: string;
       discount: number;
       items: Array<{ productId: string; qtyOrdered: number; unitCost: number }>;
-    }): ActionResult<Purchase> => {
-      if (!currentUser) return { ok: false, error: "Sesi tidak valid." };
-      const supplier = state.suppliers.find((s) => s.id === input.supplierId);
-      if (!supplier) return { ok: false, error: "Pilih supplier terlebih dahulu." };
-      if (input.items.length === 0) return { ok: false, error: "Minimal satu produk harus ditambahkan." };
-
-      const purchaseItems = input.items.map((item, idx) => {
-        const p = state.products.find((pr) => pr.id === item.productId)!;
-        return {
-          id: `poi-${Date.now()}-${idx}`,
-          productId: p.id,
-          productName: p.name,
-          sku: p.sku,
-          qtyOrdered: item.qtyOrdered,
-          qtyReceived: 0,
-          unitCost: item.unitCost,
-          lineTotal: item.qtyOrdered * item.unitCost,
-        };
-      });
-
-      const subtotal = purchaseItems.reduce((acc, i) => acc + i.lineTotal, 0);
-      const total = Math.max(0, subtotal - input.discount);
-      const nowIso = new Date().toISOString();
-      const seq = String(state.purchases.length + 1).padStart(3, "0");
-
-      const newPurchase: Purchase = {
-        id: `po-${Date.now()}`,
-        purchaseNumber: `PO-${nowIso.slice(0, 7).replace("-", "")}-${seq}`,
-        supplierId: supplier.id,
-        supplierName: supplier.name,
-        status: "draft",
-        subtotal,
-        discount: input.discount,
-        total,
-        notes: input.notes.trim(),
-        createdBy: currentUser.name,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        items: purchaseItems,
-      };
-
-      setState((prev) => ({
-        ...prev,
-        purchases: [newPurchase, ...prev.purchases],
-      }));
-      return { ok: true, data: newPurchase };
+    }): Promise<ActionResult<Purchase>> => {
+      try {
+        const res = await apiFetch<{ data: Record<string, unknown> }>("/purchases", {
+          method: "POST",
+          body: JSON.stringify({
+            supplierId: Number(input.supplierId),
+            discount: input.discount,
+            notes: input.notes.trim() || undefined,
+            items: input.items.map((i) => ({
+              productId: Number(i.productId),
+              qtyOrdered: i.qtyOrdered,
+              unitCost: i.unitCost,
+            })),
+          }),
+        });
+        const created = mapPurchase(res.data);
+        setPurchases((prev) => [created, ...prev]);
+        return { ok: true, data: created };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal membuat pembelian.") };
+      }
     },
-    [currentUser, state.products, state.purchases.length, state.suppliers]
+    []
+  );
+
+  const fetchPurchaseDetail = useCallback(
+    async (purchaseId: string): Promise<Purchase | null> => {
+      try {
+        const res = await apiFetch<{ data: Record<string, unknown> }>(
+          `/purchases/${purchaseId}`
+        );
+        const detail = mapPurchase(res.data);
+        setPurchases((prev) => prev.map((p) => (p.id === detail.id ? detail : p)));
+        return detail;
+      } catch {
+        return null;
+      }
+    },
+    []
   );
 
   const receivePurchase = useCallback(
-    (purchaseId: string, receivedMap: Record<string, number>): ActionResult<Purchase> => {
-      if (!currentUser) return { ok: false, error: "Sesi tidak valid." };
-      const purchase = state.purchases.find((p) => p.id === purchaseId);
-      if (!purchase) return { ok: false, error: "Pembelian tidak ditemukan." };
-      if (purchase.status === "completed" || purchase.status === "cancelled") {
-        return { ok: false, error: "Pembelian ini tidak dapat menerima barang lagi." };
-      }
+    async (
+      purchaseId: string,
+      receivedMap: Record<string, number>
+    ): Promise<ActionResult<Purchase>> => {
+      try {
+        const items = Object.entries(receivedMap)
+          .filter(([, qty]) => qty > 0)
+          .map(([productId, qtyReceived]) => ({
+            productId: Number(productId),
+            qtyReceived,
+          }));
 
-      let totalNewlyReceived = 0;
-      const nowIso = new Date().toISOString();
-      const newMovements: StockMovement[] = [];
-      let updatedProducts = [...state.products];
-
-      const updatedItems = purchase.items.map((item) => {
-        const addQty = Math.max(0, receivedMap[item.id] ?? 0);
-        const remaining = item.qtyOrdered - item.qtyReceived;
-        const safeAdd = Math.min(addQty, remaining);
-        if (safeAdd > 0) {
-          totalNewlyReceived += safeAdd;
-          updatedProducts = updatedProducts.map((p) => {
-            if (p.id !== item.productId) return p;
-            const stockAfter = p.stock + safeAdd;
-            newMovements.push({
-              id: `sm-po-${Date.now()}-${p.id}`,
-              productId: p.id,
-              productName: p.name,
-              sku: p.sku,
-              movementType: "purchase_receive",
-              qtyChange: safeAdd,
-              stockBefore: p.stock,
-              stockAfter,
-              referenceNumber: purchase.purchaseNumber,
-              reason: `Penerimaan dari ${purchase.supplierName}`,
-              createdBy: currentUser.name,
-              createdAt: nowIso,
-            });
-            return { ...p, stock: stockAfter, costPrice: item.unitCost };
-          });
+        if (items.length === 0) {
+          return { ok: false, error: "Masukkan minimal 1 kuantitas barang yang diterima." };
         }
-        return { ...item, qtyReceived: item.qtyReceived + safeAdd };
-      });
 
-      if (totalNewlyReceived === 0) {
-        return { ok: false, error: "Masukkan minimal 1 kuantitas barang yang diterima." };
+        const res = await apiFetch<{ data: Record<string, unknown> }>(
+          `/purchases/${purchaseId}/receive`,
+          {
+            method: "POST",
+            body: JSON.stringify({ items }),
+          }
+        );
+        const updated = mapPurchase(res.data);
+        setPurchases((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        await refreshData();
+        return { ok: true, data: updated };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal memproses penerimaan.") };
       }
-
-      const allDone = updatedItems.every((i) => i.qtyReceived >= i.qtyOrdered);
-      const updatedPurchase: Purchase = {
-        ...purchase,
-        status: allDone ? "completed" : "partial",
-        updatedAt: nowIso,
-        items: updatedItems,
-      };
-
-      setState((prev) => ({
-        ...prev,
-        purchases: prev.purchases.map((p) => (p.id === purchaseId ? updatedPurchase : p)),
-        products: updatedProducts,
-        stockMovements: [...newMovements, ...prev.stockMovements],
-      }));
-
-      return { ok: true, data: updatedPurchase };
     },
-    [currentUser, state.products, state.purchases]
+    [refreshData]
   );
 
-  const cancelPurchase = useCallback((purchaseId: string): ActionResult => {
-    setState((prev) => ({
-      ...prev,
-      purchases: prev.purchases.map((p) =>
-        p.id === purchaseId ? { ...p, status: "cancelled", updatedAt: new Date().toISOString() } : p
-      ),
-    }));
-    return { ok: true };
-  }, []);
-
+  // Users & Settings
   const saveUser = useCallback(
-    (input: Omit<User, "id" | "lastLoginAt"> & { id?: string }): ActionResult<User> => {
-      if (!input.name.trim() || !input.username.trim() || !input.email.trim()) {
-        return { ok: false, error: "Nama, username, dan email wajib diisi." };
+    async (
+      input: Omit<User, "id" | "lastLoginAt"> & { id?: string; password?: string }
+    ): Promise<ActionResult<User>> => {
+      try {
+        const payload = input.id
+          ? {
+              name: input.name.trim(),
+              username: input.username.trim(),
+              email: input.email.trim(),
+              role: input.role,
+              isActive: input.isActive,
+              ...(input.password ? { password: input.password } : {}),
+            }
+          : {
+              name: input.name.trim(),
+              username: input.username.trim(),
+              email: input.email.trim(),
+              password: input.password || "password123",
+              role: input.role,
+              isActive: input.isActive,
+            };
+
+        const res = input.id
+          ? await apiFetch<{ data: Record<string, unknown> }>(`/users/${input.id}`, {
+              method: "PATCH",
+              body: JSON.stringify(payload),
+            })
+          : await apiFetch<{ data: Record<string, unknown> }>("/users", {
+              method: "POST",
+              body: JSON.stringify(payload),
+            });
+
+        const saved = mapUser(res.data);
+        setUsers((prev) =>
+          input.id
+            ? prev.map((u) => (u.id === saved.id ? saved : u))
+            : [...prev, saved]
+        );
+        return { ok: true, data: saved };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal menyimpan pengguna.") };
       }
-      const dup = state.users.find(
-        (u) =>
-          (u.username.toLowerCase() === input.username.trim().toLowerCase() ||
-            u.email.toLowerCase() === input.email.trim().toLowerCase()) &&
-          u.id !== input.id
-      );
-      if (dup) {
-        return { ok: false, error: "Username atau email sudah digunakan." };
-      }
-      const saved: User = {
-        ...input,
-        id: input.id ?? `usr-${Date.now()}`,
-        name: input.name.trim(),
-        username: input.username.trim().toLowerCase(),
-        email: input.email.trim().toLowerCase(),
-        lastLoginAt: new Date().toISOString(),
-      };
-      setState((prev) => ({
-        ...prev,
-        users: input.id
-          ? prev.users.map((u) => (u.id === input.id ? saved : u))
-          : [...prev.users, saved],
-      }));
-      return { ok: true, data: saved };
     },
-    [state.users]
+    []
   );
 
   const toggleUserStatus = useCallback(
-    (userId: string): ActionResult => {
-      const prevUser = state.users.find((u) => u.id === userId);
-      setState((prev) => ({
-        ...prev,
-        users: prev.users.map((u) => (u.id === userId ? { ...u, isActive: !u.isActive } : u)),
-      }));
-      if (simulateError && prevUser) {
-        setTimeout(() => {
-          setState((prev) => ({
-            ...prev,
-            users: prev.users.map((u) =>
-              u.id === userId ? { ...u, isActive: prevUser.isActive } : u
-            ),
-          }));
-          pushToast({
-            type: "error",
-            title: "Gagal mengubah status pengguna (Rollback)",
-            description: `Status ${prevUser.name} dikembalikan.`,
-          });
-        }, 350);
+    async (userId: string): Promise<ActionResult> => {
+      const target = users.find((u) => u.id === userId);
+      if (!target) return { ok: false, error: "Pengguna tidak ditemukan." };
+      try {
+        const res = await apiFetch<{ data: Record<string, unknown> }>(`/users/${userId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ isActive: !target.isActive }),
+        });
+        const updated = mapUser(res.data);
+        setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal mengubah status pengguna.") };
       }
-      return { ok: true };
     },
-    [pushToast, simulateError, state.users]
+    [users]
   );
 
-  const updateSettings = useCallback((next: StoreSettings): ActionResult => {
-    if (!next.storeName.trim()) {
-      return { ok: false, error: "Nama minimarket wajib diisi." };
-    }
-    if (next.enabledPaymentMethods.length === 0) {
-      return { ok: false, error: "Minimal satu metode pembayaran harus diaktifkan." };
-    }
-    setState((prev) => ({ ...prev, settings: next }));
-    return { ok: true };
-  }, []);
+  const updateSettings = useCallback(
+    async (next: StoreSettings): Promise<ActionResult> => {
+      try {
+        const res = await apiFetch<{ data: StoreSettings }>("/settings", {
+          method: "PATCH",
+          body: JSON.stringify(next),
+        });
+        if (res.data) {
+          setSettings(res.data);
+        } else {
+          setSettings(next);
+        }
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: getErrorMessage(err, "Gagal menyimpan pengaturan.") };
+      }
+    },
+    []
+  );
 
   const contextValue = useMemo<PosContextValue>(
     () => ({
       isHydrated,
+      isLoadingData,
       currentUser,
-      users: state.users,
-      categories: state.categories,
-      units: state.units,
-      products: state.products,
-      suppliers: state.suppliers,
-      purchases: state.purchases,
-      sales: state.sales,
-      stockMovements: state.stockMovements,
-      settings: state.settings,
+      users,
+      categories,
+      units,
+      products,
+      suppliers,
+      purchases,
+      sales,
+      stockMovements,
+      settings,
       toasts,
       theme,
       toggleTheme,
-      simulateError,
-      setSimulateError,
       pushToast,
       dismissToast,
-      loginAsUser,
       loginWithCredentials,
       logout,
-      resetDemoData,
+      refreshData,
       saveProduct,
       toggleProductStatus,
       saveCategory,
       toggleCategoryStatus,
       completeSale,
       refundSale,
+      fetchSaleDetail,
+      reprintReceipt,
       adjustStock,
       saveSupplier,
       createPurchase,
       receivePurchase,
-      cancelPurchase,
+      fetchPurchaseDetail,
       saveUser,
       toggleUserStatus,
       updateSettings,
     }),
     [
       isHydrated,
+      isLoadingData,
       currentUser,
-      state,
+      users,
+      categories,
+      units,
+      products,
+      suppliers,
+      purchases,
+      sales,
+      stockMovements,
+      settings,
       toasts,
       theme,
       toggleTheme,
-      simulateError,
       pushToast,
       dismissToast,
-      loginAsUser,
       loginWithCredentials,
       logout,
-      resetDemoData,
+      refreshData,
       saveProduct,
       toggleProductStatus,
       saveCategory,
       toggleCategoryStatus,
       completeSale,
       refundSale,
+      fetchSaleDetail,
+      reprintReceipt,
       adjustStock,
       saveSupplier,
       createPurchase,
       receivePurchase,
-      cancelPurchase,
+      fetchPurchaseDetail,
       saveUser,
       toggleUserStatus,
       updateSettings,

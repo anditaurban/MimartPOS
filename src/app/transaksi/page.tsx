@@ -15,13 +15,20 @@ import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
-import { useSimulatedLoading } from "@/hooks/useSimulatedLoading";
 
 export default function TransaksiPage() {
-  const { currentUser, sales, settings, refundSale, pushToast } = usePos();
+  const {
+    currentUser,
+    sales,
+    settings,
+    isLoadingData: loading,
+    refundSale,
+    fetchSaleDetail,
+    reprintReceipt,
+    pushToast,
+  } = usePos();
   const canViewAll = currentUser ? PERMISSIONS.canViewAllSales(currentUser.role) : false;
   const canRefund = currentUser ? PERMISSIONS.canRefundSale(currentUser.role) : false;
-  const { loading } = useSimulatedLoading();
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | SaleStatus>("all");
@@ -68,9 +75,15 @@ export default function TransaksiPage() {
     setConfirmRefundOpen(true);
   };
 
-  const handleConfirmRefund = () => {
+  const openDetail = async (sale: Sale) => {
+    setDetailSale(sale);
+    const full = await fetchSaleDetail(sale.id);
+    if (full) setDetailSale(full);
+  };
+
+  const handleConfirmRefund = async () => {
     if (!detailSale) return;
-    const res = refundSale(detailSale.id, refundReason, restockItems);
+    const res = await refundSale(detailSale.id, refundReason, restockItems);
     setConfirmRefundOpen(false);
     if (!res.ok || !res.data) {
       setRefundError(res.error ?? "Gagal memproses refund.");
@@ -173,7 +186,7 @@ export default function TransaksiPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => setDetailSale(s)}
+                          onClick={() => void openDetail(s)}
                         >
                           <Eye className="h-3.5 w-3.5" />
                           Detail
@@ -202,7 +215,7 @@ export default function TransaksiPage() {
                       <p className="text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">{formatRupiah(s.total)}</p>
                       <p className="text-[11px] text-slate-400">{formatDateTime(s.soldAt)}</p>
                     </div>
-                    <Button variant="outline" size="sm" onClick={() => setDetailSale(s)}>
+                    <Button variant="outline" size="sm" onClick={() => void openDetail(s)}>
                       <Eye className="h-3.5 w-3.5" />
                       Detail
                     </Button>
@@ -332,7 +345,13 @@ export default function TransaksiPage() {
                   Refund Transaksi
                 </Button>
               )}
-              <Button variant="outline" onClick={() => window.print()}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (detailSale) void reprintReceipt(detailSale.id);
+                  window.print();
+                }}
+              >
                 <Printer className="h-4 w-4" />
                 Cetak Ulang Struk
               </Button>

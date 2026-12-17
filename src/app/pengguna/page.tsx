@@ -15,11 +15,9 @@ import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
-import { useSimulatedLoading } from "@/hooks/useSimulatedLoading";
 
 export default function PenggunaPage() {
-  const { users, currentUser, saveUser, toggleUserStatus, pushToast } = usePos();
-  const { loading } = useSimulatedLoading();
+  const { users, currentUser, isLoadingData: loading, saveUser, toggleUserStatus, pushToast } = usePos();
   const { page, setPage, pageSize, setPageSize, totalItems, totalPages, paginatedItems } =
     usePagination(users, 5);
   const [modalOpen, setModalOpen] = useState(false);
@@ -27,6 +25,7 @@ export default function PenggunaPage() {
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [role, setRole] = useState<Role>("kasir");
   const [error, setError] = useState("");
 
@@ -35,6 +34,7 @@ export default function PenggunaPage() {
     setName("");
     setUsername("");
     setEmail("");
+    setPassword("");
     setRole("kasir");
     setError("");
     setModalOpen(true);
@@ -45,19 +45,25 @@ export default function PenggunaPage() {
     setName(u.name);
     setUsername(u.username);
     setEmail(u.email);
+    setPassword("");
     setRole(u.role);
     setError("");
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    const res = saveUser({
+    if (!editing && password.length < 6) {
+      setError("Password minimal 6 karakter untuk pengguna baru.");
+      return;
+    }
+    const res = await saveUser({
       id: editing?.id,
       name,
       username,
       email,
+      password: password || undefined,
       role,
       isActive: editing ? editing.isActive : true,
     });
@@ -139,12 +145,19 @@ export default function PenggunaPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => {
-                              toggleUserStatus(u.id);
-                              pushToast({
-                                type: "info",
-                                title: `Status ${u.name} diperbarui`,
-                              });
+                            onClick={async () => {
+                              const res = await toggleUserStatus(u.id);
+                              if (res.ok) {
+                                pushToast({
+                                  type: "info",
+                                  title: `Status ${u.name} diperbarui`,
+                                });
+                              } else {
+                                pushToast({
+                                  type: "error",
+                                  title: res.error ?? "Gagal mengubah status",
+                                });
+                              }
                             }}
                             aria-label={`Ubah status ${u.name}`}
                           >
@@ -187,9 +200,13 @@ export default function PenggunaPage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => {
-                          toggleUserStatus(u.id);
-                          pushToast({ type: "info", title: `Status ${u.name} diperbarui` });
+                        onClick={async () => {
+                          const res = await toggleUserStatus(u.id);
+                          if (res.ok) {
+                            pushToast({ type: "info", title: `Status ${u.name} diperbarui` });
+                          } else {
+                            pushToast({ type: "error", title: res.error ?? "Gagal mengubah status" });
+                          }
                         }}
                       >
                         <Power className="h-3.5 w-3.5" />
@@ -237,6 +254,14 @@ export default function PenggunaPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
+          />
+          <Input
+            label={editing ? "Password Baru (Opsional)" : "Password"}
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={editing ? "Kosongkan jika tidak diubah" : "Minimal 6 karakter"}
+            required={!editing}
           />
           <Select
             label="Role"

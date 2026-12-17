@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { usePos } from "@/context/PosContext";
+import { apiFetch } from "@/lib/api";
 import { formatRupiah } from "@/lib/format";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
@@ -14,31 +15,99 @@ type Period = "today" | "7d" | "all";
 export default function LaporanPage() {
   const { sales, products } = usePos();
   const [period, setPeriod] = useState<Period>("all");
+  const [salesReport, setSalesReport] = useState<{
+    transactionCount: number;
+    netRevenue: number;
+    estimatedGrossProfit: number;
+    paymentBreakdown: Array<{ method: string; count: number; totalAmount: number }>;
+  } | null>(null);
+  const [productReports, setProductReports] = useState<
+    Array<{ name: string; sku: string; qty: number; revenue: number }>
+  >([]);
+  const [inventoryReport, setInventoryReport] = useState<{
+    totalInventoryValue: number;
+    lowStockCount: number;
+  } | null>(null);
 
-  const validSales = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const sevenDaysAgo = startOfToday - 6 * 86_400_000;
+  useEffect(() => {
+    let active = true;
+    async function loadReports() {
+      const now = new Date();
+      const to = now.toISOString().slice(0, 10);
+      let query = "";
+      if (period === "today") {
+        query = `?from=${to}&to=${to}`;
+      } else if (period === "7d") {
+        const fromDate = new Date(now);
+        fromDate.setDate(fromDate.getDate() - 6);
+        query = `?from=${fromDate.toISOString().slice(0, 10)}&to=${to}`;
+      }
 
-    return sales.filter((s) => {
-      if (s.status !== "completed") return false;
-      const t = new Date(s.soldAt).getTime();
-      if (period === "today") return t >= startOfToday;
-      if (period === "7d") return t >= sevenDaysAgo;
-      return true;
-    });
-  }, [sales, period]);
+      const [salesRes, prodRes, invRes] = await Promise.allSettled([
+        apiFetch<{
+          data: {
+            transactionCount: number;
+            netRevenue: number;
+            estimatedGrossProfit: number;
+            paymentBreakdown: Array<{ method: string; count: number; totalAmount: number }>;
+          };
+        }>(`/reports/sales${query}`),
+        apiFetch<{
+          data: Array<{
+            productId: number;
+            productName: string;
+            sku: string;
+            totalQtySold: number;
+            totalRevenue: number;
+          }>;
+        }>(`/reports/products${query}`),
+        apiFetch<{
+          data: {
+            summary: {
+              totalInventoryValue: number;
+              lowStockCount: number;
+            };
+          };
+        }>("/reports/inventory"),
+      ]);
+
+      if (!active) return;
+      if (salesRes.status === "fulfilled" && salesRes.value.data) {
+        setSalesReport(salesRes.value.data);
+      }
+      if (prodRes.status === "fulfilled" && Array.isArray(prodRes.value.data)) {
+        setProductReports(
+          prodRes.value.data.slice(0, 8).map((p) => ({
+            name: p.productName,
+            sku: p.sku,
+            qty: Number(p.totalQtySold ?? 0),
+            revenue: Number(p.totalRevenue ?? 0),
+          }))
+        );
+      }
+      if (invRes.status === "fulfilled" && invRes.value.data?.summary) {
+        setInventoryReport({
+          totalInventoryValue: Number(invRes.value.data.summary.totalInventoryValue ?? 0),
+          lowStockCount: Number(invRes.value.data.summary.lowStockCount ?? 0),
+        });
+      }
+    }
+
+    void loadReports();
+    return () => {
+      active = false;
+    };
+  }, [period]);
 
   const summary = useMemo(() => {
-    const omzet = validSales.reduce((acc, s) => acc + s.total, 0);
-    const totalCost = validSales.reduce(
-      (acc, s) => acc + s.items.reduce((c, i) => c + i.costPrice * i.qty, 0),
-      0
-    );
-    const grossProfit = omzet - totalCost;
     const refundedCount = sales.filter((s) => s.status === "refunded").length;
-    return { omzet, totalCost, grossProfit, txCount: validSales.length, refundedCount };
-  }, [validSales, sales]);
+    return {
+      omzet: salesReport?.netRevenue ?? 0,
+      grossProfit: salesReport?.estimatedGrossProfit ?? 0,
+      txCount: salesReport?.transactionCount ?? 0,
+      refundedCount,
+    };
+  }, [salesReport, sales]);
 
   const paymentBreakdown = useMemo(() => {
     const map: Record<string, { count: number; total: number }> = {
@@ -47,41 +116,24 @@ export default function LaporanPage() {
       debit: { count: 0, total: 0 },
       transfer: { count: 0, total: 0 },
     };
-    validSales.forEach((s) => {
-      if (!map[s.paymentMethod]) map[s.paymentMethod] = { count: 0, total: 0 };
-      map[s.paymentMethod].count += 1;
-      map[s.paymentMethod].total += s.total;
+    (salesReport?.paymentBreakdown ?? []).forEach((row) => {
+      map[row.method] = {
+        count: Number(row.count ?? 0),
+        total: Number(row.totalAmount ?? 0),
+      };
     });
     return Object.entries(map);
-  }, [validSales]);
+  }, [salesReport]);
 
-  const topProducts = useMemo(() => {
-    const map = new Map<string, { name: string; sku: string; qty: number; revenue: number }>();
-    validSales.forEach((s) => {
-      s.items.forEach((item) => {
-        const cur = map.get(item.productId) ?? {
-          name: item.productName,
-          sku: item.sku,
-          qty: 0,
-          revenue: 0,
-        };
-        cur.qty += item.qty;
-        cur.revenue += item.lineTotal;
-        map.set(item.productId, cur);
-      });
-    });
-    return Array.from(map.values())
-      .sort((a, b) => b.qty - a.qty)
-      .slice(0, 8);
-  }, [validSales]);
+  const topProducts = productReports;
 
-  const inventoryValuation = useMemo(() => {
-    return products
-      .filter((p) => p.isActive)
-      .reduce((acc, p) => acc + p.stock * p.costPrice, 0);
-  }, [products]);
+  const inventoryValuation =
+    inventoryReport?.totalInventoryValue ??
+    products.filter((p) => p.isActive).reduce((acc, p) => acc + p.stock * p.costPrice, 0);
 
-  const lowStockCount = products.filter((p) => p.isActive && p.stock <= p.minimumStock).length;
+  const lowStockCount =
+    inventoryReport?.lowStockCount ??
+    products.filter((p) => p.isActive && p.stock <= p.minimumStock).length;
 
   return (
     <AppShell title="Laporan Operasional" navKey="laporan">

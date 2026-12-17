@@ -13,11 +13,9 @@ import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
-import { useSimulatedLoading } from "@/hooks/useSimulatedLoading";
 
 export default function KategoriPage() {
-  const { categories, products, saveCategory, toggleCategoryStatus, pushToast } = usePos();
-  const { loading } = useSimulatedLoading();
+  const { categories, products, isLoadingData: loading, saveCategory, toggleCategoryStatus, pushToast } = usePos();
   const { page, setPage, pageSize, setPageSize, totalItems, totalPages, paginatedItems } =
     usePagination(categories, 5);
   const [modalOpen, setModalOpen] = useState(false);
@@ -42,10 +40,10 @@ export default function KategoriPage() {
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    const res = saveCategory({
+    const res = await saveCategory({
       id: editing?.id,
       name,
       description,
@@ -125,12 +123,19 @@ export default function KategoriPage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              onClick={() => {
-                                toggleCategoryStatus(cat.id);
-                                pushToast({
-                                  type: "info",
-                                  title: `Status ${cat.name} diperbarui`,
-                                });
+                              onClick={async () => {
+                                const res = await toggleCategoryStatus(cat.id);
+                                if (res.ok) {
+                                  pushToast({
+                                    type: "info",
+                                    title: `Status ${cat.name} diperbarui`,
+                                  });
+                                } else {
+                                  pushToast({
+                                    type: "error",
+                                    title: res.error ?? "Gagal mengubah status",
+                                  });
+                                }
                               }}
                               aria-label={`Ubah status ${cat.name}`}
                             >
@@ -171,9 +176,13 @@ export default function KategoriPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => {
-                            toggleCategoryStatus(cat.id);
-                            pushToast({ type: "info", title: `Status ${cat.name} diperbarui` });
+                          onClick={async () => {
+                            const res = await toggleCategoryStatus(cat.id);
+                            if (res.ok) {
+                              pushToast({ type: "info", title: `Status ${cat.name} diperbarui` });
+                            } else {
+                              pushToast({ type: "error", title: res.error ?? "Gagal mengubah status" });
+                            }
                           }}
                         >
                           <Power className="h-3.5 w-3.5" />

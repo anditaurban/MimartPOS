@@ -16,7 +16,7 @@ import {
   Moon,
   Package,
   ReceiptText,
-  RotateCcw,
+  RefreshCw,
   Settings,
   ShoppingBag,
   ShoppingCart,
@@ -52,14 +52,12 @@ export function PersistentShell({ children }: { children: React.ReactNode }) {
   const {
     isHydrated,
     currentUser,
-    users,
     products,
     settings,
     theme,
     toggleTheme,
-    loginAsUser,
+    refreshData,
     logout,
-    resetDemoData,
   } = usePos();
 
   const [collapsed, setCollapsed] = useState(false);
@@ -192,21 +190,21 @@ export function PersistentShell({ children }: { children: React.ReactNode }) {
 
       <div className="border-t border-slate-200 dark:border-slate-800 p-3 space-y-2">
         {!collapsed && (
-          <div className="rounded-lg bg-slate-50 dark:bg-slate-800 px-3 py-2 text-[11px] text-slate-500 dark:text-slate-400">
-            Data tersimpan lokal di browser (simulasi frontend).
+          <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/40 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+            Terhubung ke REST API &amp; database server.
           </div>
         )}
         <button
           type="button"
-          onClick={resetDemoData}
-          title="Reset data simulasi"
+          onClick={() => void refreshData()}
+          title="Segarkan data dari server"
           className={cn(
             "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white cursor-pointer",
             collapsed && "justify-center px-2"
           )}
         >
-          <RotateCcw className="h-4 w-4 shrink-0" />
-          {!collapsed && <span>Reset Data Demo</span>}
+          <RefreshCw className="h-4 w-4 shrink-0" />
+          {!collapsed && <span>Segarkan Data</span>}
         </button>
       </div>
     </div>
@@ -255,8 +253,8 @@ export function PersistentShell({ children }: { children: React.ReactNode }) {
                 <h1 className="truncate text-base font-semibold text-slate-900 dark:text-slate-100 sm:text-lg">
                   {activeNav.label}
                 </h1>
-                <Badge variant="info" className="hidden sm:inline-flex">
-                  Simulasi Lokal
+                <Badge variant="success" className="hidden sm:inline-flex">
+                  Live API
                 </Badge>
               </div>
             </div>
@@ -285,31 +283,18 @@ export function PersistentShell({ children }: { children: React.ReactNode }) {
               {theme === "dark" ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
             </button>
 
-            {/* Quick Role Switcher for Demo */}
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="role-switch" className="sr-only">
-                Ganti Role Demo
-              </label>
-              <select
-                id="role-switch"
-                value={currentUser.id}
-                onChange={(e) => loginAsUser(e.target.value)}
-                className="h-9 max-w-[125px] sm:max-w-none truncate rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 sm:px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-emerald-600 focus:outline-none"
-              >
-                {users
-                  .filter((u) => u.isActive)
-                  .map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({ROLE_LABELS[u.role]})
-                    </option>
-                  ))}
-              </select>
+            {/* Active User Info */}
+            <div className="hidden sm:flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 text-xs">
+              <span className="max-w-[140px] truncate font-medium text-slate-800 dark:text-slate-100">
+                {currentUser.name}
+              </span>
+              <Badge variant="info">{ROLE_LABELS[currentUser.role]}</Badge>
             </div>
 
             <button
               type="button"
-              onClick={() => {
-                logout();
+              onClick={async () => {
+                await logout();
                 router.push("/login");
               }}
               title="Keluar"

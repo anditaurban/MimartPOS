@@ -15,7 +15,6 @@ import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
-import { useSimulatedLoading } from "@/hooks/useSimulatedLoading";
 
 const MOVEMENT_LABELS: Record<StockMovementType, { label: string; variant: "success" | "danger" | "warning" | "info" | "neutral" }> = {
   sale: { label: "Penjualan", variant: "neutral" },
@@ -26,8 +25,7 @@ const MOVEMENT_LABELS: Record<StockMovementType, { label: string; variant: "succ
 };
 
 export default function StokPage() {
-  const { products, stockMovements, adjustStock, pushToast } = usePos();
-  const { loading } = useSimulatedLoading();
+  const { products, stockMovements, isLoadingData: loading, adjustStock, pushToast } = usePos();
   const [tab, setTab] = useState<"stock" | "movements">("stock");
   const [search, setSearch] = useState("");
   const [onlyLow, setOnlyLow] = useState(false);
@@ -98,9 +96,9 @@ export default function StokPage() {
     setConfirmOpen(true);
   };
 
-  const handleConfirmAdjust = () => {
+  const handleConfirmAdjust = async () => {
     if (!selectedProduct) return;
-    const res = adjustStock(selectedProduct.id, signedDelta, adjReason, adjNotes);
+    const res = await adjustStock(selectedProduct.id, signedDelta, adjReason, adjNotes);
     setConfirmOpen(false);
     if (!res.ok) {
       setAdjError(res.error ?? "Gagal menyesuaikan stok.");
@@ -109,7 +107,7 @@ export default function StokPage() {
     pushToast({
       type: "success",
       title: "Stok berhasil disesuaikan",
-      description: `${selectedProduct.name}: ${selectedProduct.stock} → ${projectedStock} (Simulasi).`,
+      description: `${selectedProduct.name}: ${selectedProduct.stock} → ${projectedStock} tersimpan di server.`,
     });
     setAdjOpen(false);
   };

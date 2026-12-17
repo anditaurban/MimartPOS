@@ -191,7 +191,7 @@ export default function PosPage() {
   const changeAmount = paymentMethod === "cash" ? Math.max(0, numericCash - total) : 0;
   const isCashEnough = paymentMethod !== "cash" || numericCash >= total;
 
-  const handleCheckout = () => {
+  const handleCheckout = async () => {
     setErrorMsg("");
     if (cartDetails.length === 0) {
       setErrorMsg("Keranjang masih kosong.");
@@ -202,7 +202,7 @@ export default function PosPage() {
       return;
     }
 
-    const res = completeSale({
+    const res = await completeSale({
       items: cart.map((c) => ({ productId: c.productId, qty: c.qty, discount: c.discount })),
       transactionDiscount,
       paymentMethod,
@@ -223,7 +223,7 @@ export default function PosPage() {
     pushToast({
       type: "success",
       title: "Transaksi berhasil",
-      description: `Invoice ${res.data.invoiceNumber} telah dicatat (Simulasi).`,
+      description: `Invoice ${res.data.invoiceNumber} telah disimpan ke server.`,
     });
     setReceiptSale(res.data);
     setCart([]);
@@ -554,7 +554,7 @@ export default function PosPage() {
         open={Boolean(receiptSale)}
         onClose={() => setReceiptSale(null)}
         title="Struk Transaksi"
-        description="Simulasi struk siap cetak"
+        description="Struk transaksi siap cetak"
         maxWidth="max-w-sm"
       >
         {receiptSale && (

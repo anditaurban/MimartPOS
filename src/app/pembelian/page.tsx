@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, Eye, PackageCheck, Plus, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, PackageCheck, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { usePos } from "@/context/PosContext";
 import { PERMISSIONS } from "@/lib/permissions";
@@ -12,11 +12,10 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
-import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
+import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
-import { useSimulatedLoading } from "@/hooks/useSimulatedLoading";
 
 const STATUS_BADGE: Record<PurchaseStatus, { label: string; variant: "neutral" | "warning" | "success" | "danger" }> = {
   draft: { label: "Draft", variant: "neutral" },
@@ -31,15 +30,15 @@ export default function PembelianPage() {
     purchases,
     suppliers,
     products,
+    isLoadingData: loading,
     createPurchase,
     receivePurchase,
-    cancelPurchase,
+    fetchPurchaseDetail,
     pushToast,
   } = usePos();
 
   const canCreate = currentUser ? PERMISSIONS.canCreatePurchase(currentUser.role) : false;
   const canReceive = currentUser ? PERMISSIONS.canReceivePurchase(currentUser.role) : false;
-  const { loading } = useSimulatedLoading();
 
   const [statusFilter, setStatusFilter] = useState<"all" | PurchaseStatus>("all");
   const [createOpen, setCreateOpen] = useState(false);
@@ -52,7 +51,6 @@ export default function PembelianPage() {
   const [detailPo, setDetailPo] = useState<Purchase | null>(null);
   const [receiveMode, setReceiveMode] = useState(false);
   const [receiveMap, setReceiveMap] = useState<Record<string, number>>({});
-  const [cancelTarget, setCancelTarget] = useState<Purchase | null>(null);
 
   const filtered = useMemo(() => {
     return purchases.filter((p) => (statusFilter === "all" ? true : p.status === statusFilter));
@@ -84,7 +82,7 @@ export default function PembelianPage() {
     ]);
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateError("");
     if (poItems.length === 0) {
@@ -97,7 +95,7 @@ export default function PembelianPage() {
       return;
     }
 
-    const res = createPurchase({
+    const res = await createPurchase({
       supplierId,
       notes,
       discount: Number(discount) || 0,
@@ -117,19 +115,22 @@ export default function PembelianPage() {
     setCreateOpen(false);
   };
 
-  const openDetail = (po: Purchase, startReceive = false) => {
+  const openDetail = async (po: Purchase, startReceive = false) => {
     setDetailPo(po);
     setReceiveMode(startReceive);
+    const full = await fetchPurchaseDetail(po.id);
+    const targetPo = full ?? po;
+    setDetailPo(targetPo);
     const initMap: Record<string, number> = {};
-    po.items.forEach((item) => {
-      initMap[item.id] = Math.max(0, item.qtyOrdered - item.qtyReceived);
+    targetPo.items.forEach((item) => {
+      initMap[item.productId] = Math.max(0, item.qtyOrdered - item.qtyReceived);
     });
     setReceiveMap(initMap);
   };
 
-  const handleConfirmReceive = () => {
+  const handleConfirmReceive = async () => {
     if (!detailPo) return;
-    const res = receivePurchase(detailPo.id, receiveMap);
+    const res = await receivePurchase(detailPo.id, receiveMap);
     if (!res.ok || !res.data) {
       pushToast({ type: "error", title: "Gagal menerima barang", description: res.error });
       return;
@@ -248,16 +249,6 @@ export default function PembelianPage() {
                               >
                                 <PackageCheck className="h-3.5 w-3.5" />
                                 Terima
-                              </Button>
-                            )}
-                            {canCreate && po.status === "draft" && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCancelTarget(po)}
-                                aria-label={`Batalkan ${po.purchaseNumber}`}
-                              >
-                                <XCircle className="h-3.5 w-3.5 text-red-600" />
                               </Button>
                             )}
                           </div>
@@ -495,11 +486,11 @@ export default function PembelianPage() {
                                   type="number"
                                   min={0}
                                   max={remaining}
-                                  value={receiveMap[item.id] ?? 0}
+                                  value={receiveMap[item.productId] ?? 0}
                                   onChange={(e) =>
                                     setReceiveMap((prev) => ({
                                       ...prev,
-                                      [item.id]: Math.max(0, Math.min(remaining, Number(e.target.value) || 0)),
+                                      [item.productId]: Math.max(0, Math.min(remaining, Number(e.target.value) || 0)),
                                     }))
                                   }
                                   className="h-8 w-20 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 text-right tabular-nums text-slate-900 dark:text-slate-100"
@@ -534,11 +525,11 @@ export default function PembelianPage() {
                               type="number"
                               min={0}
                               max={remaining}
-                              value={receiveMap[item.id] ?? 0}
+                              value={receiveMap[item.productId] ?? 0}
                               onChange={(e) =>
                                 setReceiveMap((prev) => ({
                                   ...prev,
-                                  [item.id]: Math.max(0, Math.min(remaining, Number(e.target.value) || 0)),
+                                  [item.productId]: Math.max(0, Math.min(remaining, Number(e.target.value) || 0)),
                                 }))
                               }
                               className="h-9 w-24 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 text-right tabular-nums text-slate-900 dark:text-slate-100"
@@ -587,24 +578,6 @@ export default function PembelianPage() {
           </div>
         )}
       </Dialog>
-
-      <ConfirmDialog
-        open={Boolean(cancelTarget)}
-        onClose={() => setCancelTarget(null)}
-        onConfirm={() => {
-          if (!cancelTarget) return;
-          cancelPurchase(cancelTarget.id);
-          pushToast({
-            type: "info",
-            title: "Pembelian dibatalkan",
-            description: `${cancelTarget.purchaseNumber} diubah menjadi Dibatalkan.`,
-          });
-          setCancelTarget(null);
-        }}
-        title="Batalkan Draft Pembelian?"
-        description={`Pembelian "${cancelTarget?.purchaseNumber}" akan ditandai sebagai Dibatalkan.`}
-        confirmLabel="Ya, Batalkan"
-      />
     </AppShell>
   );
 }

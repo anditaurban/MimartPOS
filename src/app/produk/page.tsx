@@ -16,7 +16,6 @@ import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
-import { useSimulatedLoading } from "@/hooks/useSimulatedLoading";
 
 const EMPTY_FORM = {
   id: "",
@@ -39,13 +38,13 @@ export default function ProdukPage() {
     categories,
     units,
     settings,
+    isLoadingData: loading,
     saveProduct,
     toggleProductStatus,
     pushToast,
   } = usePos();
 
   const canManage = currentUser ? PERMISSIONS.canManageProducts(currentUser.role) : false;
-  const { loading } = useSimulatedLoading();
 
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState("all");
@@ -109,7 +108,7 @@ export default function ProdukPage() {
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError("");
     const costPrice = Number(form.costPrice);
@@ -132,7 +131,7 @@ export default function ProdukPage() {
       return;
     }
 
-    const res = saveProduct({
+    const res = await saveProduct({
       id: form.id || undefined,
       sku: form.sku,
       barcode: form.barcode,
@@ -161,7 +160,7 @@ export default function ProdukPage() {
       pushToast({
         type: "success",
         title: form.id ? "Produk diperbarui" : "Produk ditambahkan",
-        description: `${form.name} berhasil disimpan (Simulasi).`,
+        description: `${form.name} berhasil disimpan ke server.`,
       });
     }
     setModalOpen(false);
@@ -502,14 +501,22 @@ export default function ProdukPage() {
       <ConfirmDialog
         open={Boolean(confirmTarget)}
         onClose={() => setConfirmTarget(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!confirmTarget) return;
-          toggleProductStatus(confirmTarget.id);
-          pushToast({
-            type: "info",
-            title: confirmTarget.isActive ? "Produk dinonaktifkan" : "Produk diaktifkan",
-            description: `${confirmTarget.name} diperbarui. Histori transaksi tetap terjaga.`,
-          });
+          const res = await toggleProductStatus(confirmTarget.id);
+          if (res.ok) {
+            pushToast({
+              type: "info",
+              title: confirmTarget.isActive ? "Produk dinonaktifkan" : "Produk diaktifkan",
+              description: `${confirmTarget.name} diperbarui. Histori transaksi tetap terjaga.`,
+            });
+          } else {
+            pushToast({
+              type: "error",
+              title: "Gagal mengubah status produk",
+              description: res.error,
+            });
+          }
           setConfirmTarget(null);
         }}
         title={confirmTarget?.isActive ? "Nonaktifkan Produk?" : "Aktifkan Produk?"}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { usePos } from "@/context/PosContext";
 import { PaymentMethod, StoreSettings } from "@/types/pos";
@@ -16,9 +16,14 @@ const ALL_METHODS: Array<{ id: PaymentMethod; label: string }> = [
 ];
 
 export default function PengaturanPage() {
-  const { settings, updateSettings, simulateError, setSimulateError, pushToast } = usePos();
+  const { settings, updateSettings, pushToast } = usePos();
   const [form, setForm] = useState<StoreSettings>(settings);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setForm(settings);
+  }, [settings]);
 
   const toggleMethod = (method: PaymentMethod) => {
     setForm((prev) => {
@@ -30,10 +35,12 @@ export default function PengaturanPage() {
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    const res = updateSettings(form);
+    setSaving(true);
+    const res = await updateSettings(form);
+    setSaving(false);
     if (!res.ok) {
       setError(res.error ?? "Gagal menyimpan pengaturan.");
       return;
@@ -41,7 +48,7 @@ export default function PengaturanPage() {
     pushToast({
       type: "success",
       title: "Pengaturan disimpan",
-      description: "Perubahan profil toko & aturan kasir diterapkan (Simulasi).",
+      description: "Perubahan profil toko & aturan kasir telah disimpan ke server.",
     });
   };
 
@@ -147,30 +154,11 @@ export default function PengaturanPage() {
               )}
 
               <div className="flex justify-end">
-                <Button type="submit">Simpan Pengaturan</Button>
+                <Button type="submit" loading={saving}>Simpan Pengaturan</Button>
               </div>
             </div>
           </Card>
         </form>
-
-        {/* QA Helper for Simulating Errors */}
-        <Card>
-          <CardHeader
-            title="Simulasi Error (Untuk Pengujian QA)"
-            description="Aktifkan untuk menguji tampilan error state pada POS & form tanpa backend."
-          />
-          <div className="p-5">
-            <label className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={simulateError}
-                onChange={(e) => setSimulateError(e.target.checked)}
-                className="rounded border-slate-300 text-red-600"
-              />
-              <span>Aktifkan simulasi gagal simpan / transaksi</span>
-            </label>
-          </div>
-        </Card>
       </div>
     </AppShell>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { usePos } from "@/context/PosContext";
+import { apiFetch } from "@/lib/api";
 import { formatDateTime, formatRupiah } from "@/lib/format";
 import { StatCard } from "@/components/ui/StatCard";
 import { Card, CardHeader } from "@/components/ui/Card";
@@ -24,6 +25,90 @@ type PeriodFilter = "today" | "7d" | "all";
 export default function DashboardPage() {
   const { currentUser, sales, products } = usePos();
   const [period, setPeriod] = useState<PeriodFilter>("today");
+  const [apiSummary, setApiSummary] = useState<{
+    revenue: number;
+    transactionCount: number;
+    estimatedGrossProfit: number;
+    lowStockCount: number;
+  } | null>(null);
+  const [apiChart, setApiChart] = useState<
+    Array<{ date: string; transactions: number; revenue: number }>
+  >([]);
+  const [apiLowStock, setApiLowStock] = useState<
+    Array<{ id: string; sku: string; name: string; stock: number; minimumStock: number }>
+  >([]);
+
+  const isManager = currentUser?.role === "owner" || currentUser?.role === "admin";
+  const canViewLowStock = isManager || currentUser?.role === "staff";
+
+  useEffect(() => {
+    if (!currentUser) return;
+    let active = true;
+
+    async function fetchDashboard() {
+      const tasks: Promise<void>[] = [];
+
+      if (isManager) {
+        const apiPeriod = period === "all" ? "30d" : period;
+        const now = new Date();
+        const to = now.toISOString().slice(0, 10);
+        const fromDate = new Date(now);
+        fromDate.setDate(fromDate.getDate() - 6);
+        const from = fromDate.toISOString().slice(0, 10);
+
+        tasks.push(
+          apiFetch<{
+            data: {
+              revenue: number;
+              transactionCount: number;
+              estimatedGrossProfit: number;
+              lowStockCount: number;
+            };
+          }>(`/dashboard/summary?period=${apiPeriod}`).then((res) => {
+            if (active && res.data) setApiSummary(res.data);
+          }),
+          apiFetch<{
+            data: Array<{ date: string; transactions: number; revenue: number }>;
+          }>(`/dashboard/sales-chart?from=${from}&to=${to}`).then((res) => {
+            if (active && Array.isArray(res.data)) setApiChart(res.data);
+          })
+        );
+      }
+
+      if (canViewLowStock) {
+        tasks.push(
+          apiFetch<{
+            data: Array<{
+              id: number | string;
+              sku: string;
+              name: string;
+              stock: number;
+              minimumStock: number;
+            }>;
+          }>("/dashboard/low-stock").then((res) => {
+            if (active && Array.isArray(res.data)) {
+              setApiLowStock(
+                res.data.map((item) => ({
+                  id: String(item.id),
+                  sku: item.sku,
+                  name: item.name,
+                  stock: Number(item.stock),
+                  minimumStock: Number(item.minimumStock),
+                }))
+              );
+            }
+          })
+        );
+      }
+
+      await Promise.allSettled(tasks);
+    }
+
+    void fetchDashboard();
+    return () => {
+      active = false;
+    };
+  }, [currentUser, isManager, canViewLowStock, period]);
 
   const filteredSales = useMemo(() => {
     const now = new Date();
@@ -40,6 +125,13 @@ export default function DashboardPage() {
   }, [sales, period]);
 
   const metrics = useMemo(() => {
+    if (isManager && apiSummary) {
+      return {
+        omzet: apiSummary.revenue,
+        txCount: apiSummary.transactionCount,
+        grossProfit: apiSummary.estimatedGrossProfit,
+      };
+    }
     const omzet = filteredSales.reduce((acc, s) => acc + s.total, 0);
     const txCount = filteredSales.length;
     const grossProfit = filteredSales.reduce((acc, s) => {
@@ -47,15 +139,16 @@ export default function DashboardPage() {
       return acc + (s.total - cost);
     }, 0);
     return { omzet, txCount, grossProfit };
-  }, [filteredSales]);
+  }, [isManager, apiSummary, filteredSales]);
 
-  const lowStockProducts = useMemo(
-    () =>
-      products
-        .filter((p) => p.isActive && p.stock <= p.minimumStock)
-        .sort((a, b) => a.stock - b.stock),
-    [products]
-  );
+  const lowStockProducts = useMemo(() => {
+    if (canViewLowStock && apiLowStock.length > 0) {
+      return apiLowStock;
+    }
+    return products
+      .filter((p) => p.isActive && p.stock <= p.minimumStock)
+      .sort((a, b) => a.stock - b.stock);
+  }, [canViewLowStock, apiLowStock, products]);
 
   const chartData = useMemo(() => {
     const days: Array<{ label: string; key: string; total: number }> = [];
@@ -67,16 +160,24 @@ export default function DashboardPage() {
       const label = new Intl.DateTimeFormat("id-ID", { weekday: "short" }).format(d);
       days.push({ label, key, total: 0 });
     }
-    sales
-      .filter((s) => s.status === "completed")
-      .forEach((s) => {
-        const key = s.soldAt.slice(0, 10);
+    if (isManager && apiChart.length > 0) {
+      apiChart.forEach((row) => {
+        const key = row.date.slice(0, 10);
         const found = days.find((d) => d.key === key);
-        if (found) found.total += s.total;
+        if (found) found.total = Number(row.revenue ?? 0);
       });
+    } else {
+      sales
+        .filter((s) => s.status === "completed")
+        .forEach((s) => {
+          const key = s.soldAt.slice(0, 10);
+          const found = days.find((d) => d.key === key);
+          if (found) found.total += s.total;
+        });
+    }
     const maxVal = Math.max(...days.map((d) => d.total), 100000);
     return { days, maxVal };
-  }, [sales]);
+  }, [isManager, apiChart, sales]);
 
   const recentSales = sales.slice(0, 5);
   const periodLabel =

@@ -21,12 +21,12 @@ export default function LoginPage() {
   const router = useRouter();
   const { loginWithCredentials, settings, pushToast } = usePos();
   const [identifier, setIdentifier] = useState("owner");
-  const [password, setPassword] = useState("demo1234");
+  const [password, setPassword] = useState("password");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     if (!identifier.trim() || !password.trim()) {
@@ -34,7 +34,7 @@ export default function LoginPage() {
       return;
     }
     setLoading(true);
-    const res = loginWithCredentials(identifier);
+    const res = await loginWithCredentials(identifier, password);
     setLoading(false);
     if (!res.ok || !res.data) {
       setError(res.error ?? "Gagal masuk.");
@@ -43,20 +43,25 @@ export default function LoginPage() {
     pushToast({
       type: "success",
       title: `Selamat datang, ${res.data.name}`,
-      description: `Masuk sebagai ${ROLE_LABELS[res.data.role]} (Simulasi)`,
+      description: `Masuk sebagai ${ROLE_LABELS[res.data.role]}`,
     });
     router.push(res.data.role === "kasir" ? "/pos" : "/dashboard");
   };
 
-  const handleQuickDemo = (role: Role, username: string) => {
-    const res = loginWithCredentials(username, role);
+  const handleQuickDemo = async (role: Role, username: string) => {
+    setError("");
+    setLoading(true);
+    const res = await loginWithCredentials(username, "password");
+    setLoading(false);
     if (res.ok && res.data) {
       pushToast({
-        type: "info",
-        title: `Mode Demo: ${ROLE_LABELS[role]}`,
-        description: `Login sebagai ${res.data.name}`,
+        type: "success",
+        title: `Login Berhasil: ${ROLE_LABELS[role]}`,
+        description: `Masuk sebagai ${res.data.name}`,
       });
       router.push(role === "kasir" ? "/pos" : "/dashboard");
+    } else {
+      setError(res.error ?? "Gagal masuk dengan akun seed.");
     }
   };
 
@@ -78,7 +83,7 @@ export default function LoginPage() {
           <div className="mt-6">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Masuk ke Aplikasi</h2>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Autentikasi simulasi untuk preview frontend Phase 1.
+              Autentikasi terhubung ke REST API MinimartPOS.
             </p>
           </div>
 
@@ -114,7 +119,7 @@ export default function LoginPage() {
                 </button>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Pada mode simulasi, password apa saja diterima untuk akun aktif.
+                Password bawaan akun seed: <code className="font-mono">password</code>
               </p>
             </div>
 
@@ -134,8 +139,8 @@ export default function LoginPage() {
         <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Pilih Role Demo Cepat</h2>
-              <Badge variant="info">Frontend Mock</Badge>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Login Cepat Akun Seed</h2>
+              <Badge variant="success">Live API</Badge>
             </div>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               Klik salah satu role untuk langsung mencoba tampilan dan hak akses masing-masing pengguna.
@@ -164,7 +169,7 @@ export default function LoginPage() {
           <div className="mt-6 flex items-start gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 p-3 text-xs text-slate-600 dark:text-slate-400">
             <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
             <span>
-              Semua transaksi, stok, dan pengaturan disimpan sementara di browser Anda (belum terhubung database/API nyata).
+              Seluruh transaksi, stok, dan pengaturan tersimpan langsung di database server melalui API.
             </span>
           </div>
         </div>

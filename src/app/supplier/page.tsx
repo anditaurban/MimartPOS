@@ -13,7 +13,6 @@ import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Pagination, usePagination } from "@/components/ui/Pagination";
 import { TableSkeleton } from "@/components/ui/TableSkeleton";
-import { useSimulatedLoading } from "@/hooks/useSimulatedLoading";
 
 const EMPTY_SUP = {
   id: "",
@@ -27,8 +26,7 @@ const EMPTY_SUP = {
 };
 
 export default function SupplierPage() {
-  const { suppliers, purchases, saveSupplier, pushToast } = usePos();
-  const { loading } = useSimulatedLoading();
+  const { suppliers, purchases, isLoadingData: loading, saveSupplier, pushToast } = usePos();
   const { page, setPage, pageSize, setPageSize, totalItems, totalPages, paginatedItems } =
     usePagination(suppliers, 5);
   const [modalOpen, setModalOpen] = useState(false);
@@ -47,10 +45,10 @@ export default function SupplierPage() {
     setModalOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    const res = saveSupplier({
+    const res = await saveSupplier({
       ...form,
       id: form.id || undefined,
     });

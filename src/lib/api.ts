@@ -1,4 +1,5 @@
-const API_BASE_URL = "/api/v1";
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "https://minimartpos-api.up.railway.app/api/v1";
 
 const TOKEN_STORAGE_KEY = "minimart_pos_token";
 

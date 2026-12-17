@@ -8,10 +8,10 @@ Sebelum bekerja, baca:
 1. `docs/PRD.md`
 2. `docs/USER-FLOW.md`
 3. `docs/UI-GUIDELINE.md`
-4. `docs/DATABASE-SPEC.md`
-5. `docs/API-SPEC.md`
-6. `docs/BUSINESS-RULE.md`
-7. `docs/IMPLEMENTATION-PLAN.md`
+4. `docs/BUSINESS-RULE.md`
+5. `docs/IMPLEMENTATION-PLAN.md`
+
+*(Catatan: `DATABASE-SPEC.md` dan `API-SPEC.md` berada di project backend `MinimartPOS-API` untuk Phase 2 & 3.)*
 
 Jika ada konflik, jangan menebak. Utamakan instruksi terbaru pengguna; setelah itu PRD dan dokumen terkait. Laporkan konflik yang memengaruhi scope.
 

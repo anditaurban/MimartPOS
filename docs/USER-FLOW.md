@@ -3,8 +3,8 @@
 
 ## 1. Login dan Pemilihan Role
 1. Pengguna membuka halaman login.
-2. Mengisi email/username dan password.
-3. Sistem memvalidasi kredensial (pada frontend awal gunakan simulasi).
+2. Mengisi email/username dan password (tersedia tombol toggle lihat/sembunyikan password).
+3. Sistem memvalidasi kredensial (pada frontend awal gunakan simulasi, dilengkapi 4 tombol masuk cepat role demo dan dropdown pemilih role di topbar).
 4. Pengguna diarahkan ke dashboard sesuai role.
 5. Pengguna dapat logout melalui menu profil.
 
@@ -24,8 +24,8 @@
 
 ## 4. Kasir — Penjualan
 1. Buka POS.
-2. Cari produk melalui nama/SKU/barcode atau pilih kategori.
-3. Tambahkan produk ke keranjang.
+2. Cari produk melalui nama/SKU/barcode atau pilih kategori (di mobile menggunakan rail pill kategori horizontal `CategoryPillRail`).
+3. Tambahkan produk ke keranjang (di mobile tersedia tombol lompat cepat ke keranjang saat ada item).
 4. Ubah kuantitas atau hapus item.
 5. Masukkan diskon bila memiliki izin.
 6. Periksa subtotal dan total.

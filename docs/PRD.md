@@ -1,8 +1,8 @@
 # Product Requirements Document (PRD)
 ## POS & Manajemen Minimarket
 
-**Status:** Draft SOT — Frontend-first  
-**Versi:** 1.0  
+**Status:** Gate A Selesai (Frontend MVP Disetujui) — Siap Phase 2 & 3 di `MinimartPOS-API`  
+**Versi:** 1.1  
 **Bahasa aplikasi:** Indonesia  
 **Mata uang:** Rupiah (IDR)
 
@@ -91,9 +91,11 @@ Fitur tersebut hanya dipertimbangkan jika kebutuhan bisnis telah tervalidasi.
 Dashboard; POS; Transaksi; Produk; Kategori; Stok; Pembelian; Supplier; Laporan; Pengguna; Pengaturan. Menu ditampilkan sesuai role.
 
 ## 7. Kebutuhan Non-Fungsional
-- Responsive untuk desktop, tablet, dan layar kasir.
-- Alur POS mengutamakan kecepatan, keterbacaan, dan sedikit interaksi.
+- Responsive untuk desktop, tablet, dan layar mobile/kasir (autoscale dual-view & Bottom Tab Bar pada mobile).
+- Mendukung tema **Light Mode** dan **Dark Mode**.
+- Alur POS mengutamakan kecepatan, keterbacaan, dan sedikit interaksi (termasuk Optimistic UI & skeleton loading).
 - Form memiliki validasi, empty state, loading state, error state, dan konfirmasi aksi destruktif.
+- Tabel data dilengkapi pencarian, filter, dan pagination.
 - Format angka konsisten: `Rp` dan pemisah ribuan Indonesia.
 - Aksesibilitas dasar: label form, fokus keyboard, kontras memadai.
 - Keamanan autentikasi, otorisasi, audit, dan validasi server menjadi tanggung jawab backend.
@@ -110,11 +112,11 @@ Dashboard; POS; Transaksi; Produk; Kategori; Stok; Pembelian; Supplier; Laporan;
 
 ## 9. Tahapan dan Gerbang Persetujuan
 1. **Phase 0 — SOT & setup:** baca seluruh dokumen, konfirmasi asumsi bila diperlukan.
-2. **Phase 1 — Frontend only:** Next.js + mock data; implementasi seluruh layar MVP.
-3. **Gate A — Validasi UI:** hentikan pekerjaan setelah frontend siap ditinjau. Tunggu persetujuan/perubahan pengguna.
-4. **Phase 2 — Database:** setelah persetujuan UI, finalisasi schema MySQL dan dummy data.
+2. **Phase 1 — Frontend only:** Next.js + mock data; implementasi seluruh layar MVP. *(Selesai di repo `MinimartPOS`)*
+3. **Gate A — Validasi UI:** hentikan pekerjaan setelah frontend siap ditinjau. Tunggu persetujuan/perubahan pengguna. *(Selesai)*
+4. **Phase 2 — Database:** setelah persetujuan UI, finalisasi schema MySQL dan dummy data. *(Dikerjakan di repo/folder terpisah `MinimartPOS-API`)*
 5. **Gate B — Validasi database:** tunggu persetujuan schema.
-6. **Phase 3 — Backend API:** Node.js + Express.js, integrasi autentikasi, validasi, dan API.
+6. **Phase 3 — Backend API:** Node.js + Express.js, integrasi autentikasi, validasi, dan API. *(Dikerjakan di `MinimartPOS-API`)*
 7. **Phase 4 — Integrasi & QA:** hubungkan frontend ke API, uji alur end-to-end.
 
 ## 10. Prinsip Produk
